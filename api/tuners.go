@@ -110,6 +110,8 @@ type Channel struct {
 // Manager owns the tuners: their settings and channels in WittyTuner's own database, the
 // sources running now, scans, channel checks and the guide sources.
 type Manager struct {
+	guide guideCache // the guide's channels as last read (review.go)
+
 	DB   *store.DB
 	Dir  string
 	Host *host.Client // nil in tests

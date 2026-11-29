@@ -226,6 +226,7 @@ func (m *Manager) FetchSource(ctx context.Context, id int64) (err error) {
 		fetchMu.Lock()
 		delete(fetching, id)
 		fetchMu.Unlock()
+		m.forgetGuideIndex() // the guide's channels may have changed
 	}()
 	task := m.task("Updating the TV guide")
 	defer func() { task(1, 1, err) }()
