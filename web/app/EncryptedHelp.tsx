@@ -15,8 +15,8 @@ export default function EncryptedHelp() {
   const [err, setErr] = useState('')
   useEffect(() => { api.get<EncryptedHelpPage>(T + '/encrypted-help').then(setHelp).catch((e) => setErr(e.message)) }, [])
   return (
-    <div className="tvs-help">
-      <header className="tvs-help-head">
+    <div className="tvs-helppage">
+      <header className="tvs-helppage-head">
         <h1>{help?.title || 'Encrypted channels'}</h1>
         <Link className="btn sm" to="/help/channels">Help with TV</Link>
         <Link className="btn sm" to="/tv">Back to the guide</Link>
@@ -26,15 +26,15 @@ export default function EncryptedHelp() {
         <>
           {help.sections.map((s) => (
             <section key={s.heading}>
-              <h2 className="tvs-help-h2">{s.heading}</h2>
+              <h2 className="tvs-helppage-h2">{s.heading}</h2>
               {s.paragraphs?.map((p) => <p key={p}>{p}</p>)}
               {s.bullets && <ul>{s.bullets.map((b) => <li key={b}>{b}</li>)}</ul>}
             </section>
           ))}
           <section>
-            <h2 className="tvs-help-h2">Devices checked on {help.checked}</h2>
+            <h2 className="tvs-helppage-h2">Devices checked on {help.checked}</h2>
             <p>{help.devicesIntro}</p>
-            <ul className="tvs-help-devices">
+            <ul className="tvs-helppage-devices">
               {help.devices.map((d) => (
                 <li key={d.name}>
                   <div>
