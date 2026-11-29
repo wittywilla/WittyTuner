@@ -115,12 +115,14 @@
 .tvs-table tr.tvs-backup td { color: var(--fg-3); }
 
 /* The encrypted-channels page (/tv/encrypted), in the app's frame. */
-.tvs-help { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; line-height: 1.55; }
-.tvs-help-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
-.tvs-help-head h1 { flex: 1 1 100%; margin: 0 0 4px; }
-.tvs-help-h2 { font-size: 1.1rem; margin: 24px 0 8px; }
-.tvs-help-devices { list-style: none; padding: 0; display: grid; gap: 12px; }
-.tvs-help-devices li > div { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: var(--r-md); background: var(--bg-2); }
+.tvs-helppage { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; line-height: 1.55; }
+.tvs-helppage-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
+.tvs-helppage-head h1 { flex: 1 1 100%; margin: 0 0 4px; }
+.tvs-helppage-h2 { font-size: 1.1rem; margin: 24px 0 8px; }
+.tvs-helppage-devices { list-style: none; padding: 0; display: grid; gap: 12px; }
+.tvs-helppage-devices li > div { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: var(--r-md); background: var(--bg-2); }
+/* TV mode: a source's link is something to land on with a remote, so it's a remote's size. */
+html.tv-mode .tvs-helppage-devices a { display: inline-flex; align-items: center; min-height: 48px; min-width: 48px; }
 .tvs-announce { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* Match to the guide */

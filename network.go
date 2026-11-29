@@ -531,12 +531,47 @@ func discoverNetworkTuners(ctx context.Context, env Env) []Found {
 		})
 	}
 	wg.Wait()
+	return probeDevices(ctx, env, slices.Sorted(maps.Keys(hosts)))
+}
+
+// probeAtOnce is how many devices that answered the search are asked for their discover.json at
+// a time. One after another, a few that answer the search but never the question (a TV, a NAS
+// that speaks SSDP) used up the whole search before a tuner was asked.
+const probeAtOnce = 8
+
+// maxSearchAnswers is the most devices one search takes from the network: what answers isn't to be
+// trusted to stop.
+const maxSearchAnswers = 64
+
+// probeDevices asks each host for its discover.json, a few at a time, and lists the tuners in the
+// hosts' order.
+func probeDevices(ctx context.Context, env Env, hosts []string) []Found {
+	if len(hosts) > maxSearchAnswers {
+		hosts = hosts[:maxSearchAnswers]
+	}
+	devs := make([]discoverJSON, len(hosts))
+	errs := make([]error, len(hosts))
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, probeAtOnce)
+	for i, h := range hosts {
+		wg.Go(func() {
+			select {
+			case slots <- struct{}{}:
+			case <-ctx.Done():
+				errs[i] = ctx.Err()
+				return
+			}
+			defer func() { <-slots }()
+			c, cancel := context.WithTimeout(ctx, 2*time.Second)
+			defer cancel()
+			devs[i], errs[i] = discoverDevice(c, env, h)
+		})
+	}
+	wg.Wait()
 	var out []Found
 	seen := map[string]bool{} // one device found two ways is one device
-	for _, h := range slices.Sorted(maps.Keys(hosts)) {
-		c, cancel := context.WithTimeout(ctx, 2*time.Second)
-		d, err := discoverDevice(c, env, h)
-		cancel()
+	for i, h := range hosts {
+		d, err := devs[i], errs[i]
 		if err != nil || (d.DeviceID == "" && d.ModelNumber == "") {
 			if err != nil {
 				env.logger().InfoContext(ctx, "a network tuner answered the search, but not its discover.json", "topic", "tuner", "err", withoutAddress(err))
@@ -643,6 +678,9 @@ func ssdpSearch(ctx context.Context, st string, wait time.Duration) []string {
 			}
 			seen[loc] = true
 			out = append(out, loc)
+			if len(out) >= maxSearchAnswers {
+				return out
+			}
 		}
 	}
 }

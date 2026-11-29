@@ -149,6 +149,32 @@ var (
 	demoDevs = map[string]*demoDev{}
 )
 
+// ChooseDemoPort fills in a demo tuner's port when nobody chose one: the usual one when it's free
+// (or a demo tuner here already answers on it), else the next free one after it. Another program
+// on the usual port, such as a second server on this machine, would otherwise stop the demo tuner
+// from being added at all. The port is kept in o, so the tuner stays on it after a restart.
+func ChooseDemoPort(o map[string]string) string {
+	if p := strings.TrimSpace(o["port"]); p != "" {
+		return p
+	}
+	base, _ := strconv.Atoi(DemoDefaultPort)
+	demoMu.Lock()
+	defer demoMu.Unlock()
+	for n := base; n < base+100; n++ {
+		p := strconv.Itoa(n)
+		if demoDevs[p] != nil {
+			o["port"] = p
+			return p
+		}
+		if ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", p)); err == nil {
+			ln.Close()
+			o["port"] = p
+			return p
+		}
+	}
+	return ""
+}
+
 // demoDevice starts the demo device on its port, or finds it running, with these settings.
 func demoDevice(o map[string]string) (*demoDev, error) {
 	set, err := readDemoSettings(o)

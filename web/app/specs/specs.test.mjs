@@ -12,7 +12,7 @@ import { build } from 'esbuild'
 const here = fileURLToPath(new URL('.', import.meta.url))
 const root = resolve(here, '../../..')
 const wms = [process.env.WMS, join(root, '../WittyMediaServer'), join(root, '../s14-m6-WittyMediaServer'), join(root, '../s14-WittyMediaServer')]
-  .filter(Boolean).find((d) => existsSync(join(d, 'web/src/spec/model.ts')))
+  .filter(Boolean).map((d) => resolve(d)).find((d) => existsSync(join(d, 'web/src/spec/model.ts')))
 
 async function load() {
   const out = join(here, '.specs.tmp.mjs')

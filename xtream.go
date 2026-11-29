@@ -268,7 +268,7 @@ func (x *xtream) Channels(ctx context.Context) ([]Channel, error) {
 	var out []Channel
 	err = x.streams(ctx, func(s xtreamStream) {
 		id := strings.TrimSpace(string(s.ID))
-		if id == "" {
+		if id == "" || len(out) >= MaxEntries {
 			return
 		}
 		ch := Channel{

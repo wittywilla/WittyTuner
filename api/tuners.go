@@ -110,6 +110,8 @@ type Channel struct {
 // Manager owns the tuners: their settings and channels in WittyTuner's own database, the
 // sources running now, scans, channel checks and the guide sources.
 type Manager struct {
+	guide guideCache // the guide's channels as last read (review.go)
+
 	DB   *store.DB
 	Dir  string
 	Host *host.Client // nil in tests
@@ -375,6 +377,12 @@ func (m *Manager) Create(ctx context.Context, t *Tuner) (*Tuner, error) {
 	}
 	if len(t.Name) > 200 {
 		return nil, errors.New("the name is too long")
+	}
+	if t.Driver == "demo" {
+		if t.Options == nil {
+			t.Options = map[string]string{}
+		}
+		tuner.ChooseDemoPort(t.Options)
 	}
 	check, err := m.newSource(ctx, t.Driver, tuner.Config{Name: t.Name, Options: cloneMap(t.Options)})
 	if err != nil {
