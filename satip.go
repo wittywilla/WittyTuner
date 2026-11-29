@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -200,14 +201,32 @@ func (s *satip) Close() error { return nil }
 
 // discoverSATIP finds servers on the network.
 func discoverSATIP(ctx context.Context, env Env) []Found {
-	var out []Found
-	for _, loc := range ssdpSearch(ctx, "urn:ses-com:device:SatIPServer:1", 1500*time.Millisecond) {
+	locs := ssdpSearch(ctx, "urn:ses-com:device:SatIPServer:1", 1500*time.Millisecond)
+	found := make([]*Found, len(locs))
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, probeAtOnce)
+	for i, loc := range locs {
 		u, err := url.Parse(loc)
 		if err != nil {
 			continue
 		}
-		name, caps := satipDescribe(ctx, env, loc)
-		out = append(out, Found{Driver: "satip", Name: firstNonEmpty(name, "SAT>IP server"), Detail: strings.TrimSpace(caps + " " + u.Hostname()), Options: map[string]string{"server": u.Hostname()}})
+		wg.Go(func() {
+			select {
+			case slots <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
+			defer func() { <-slots }()
+			name, caps := satipDescribe(ctx, env, loc)
+			found[i] = &Found{Driver: "satip", Name: firstNonEmpty(name, "SAT>IP server"), Detail: strings.TrimSpace(caps + " " + u.Hostname()), Options: map[string]string{"server": u.Hostname()}}
+		})
+	}
+	wg.Wait()
+	var out []Found
+	for _, f := range found {
+		if f != nil {
+			out = append(out, *f)
+		}
 	}
 	return out
 }
