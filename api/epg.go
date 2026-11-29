@@ -347,7 +347,8 @@ func (m *Manager) sendGuide(ctx context.Context, id int64, body io.Reader) (guid
 	var ans guideAnswer
 	p := hostParams()
 	if p.Host == "" {
-		return ans, host.ErrNoHost
+		// Every 0.9 server says where its host API is as it starts the service.
+		return ans, errors.New("the server hasn't said where its host API is yet")
 	}
 	req, err := http.NewRequestWithContext(ctx, "POST", p.Host+host.Base+"/tv/guide/"+strconv.FormatInt(id, 10), body)
 	if err != nil {
