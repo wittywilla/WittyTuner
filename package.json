@@ -11,7 +11,7 @@
   },
   "scripts": {
     "build:bundle": "node ${WITTYMODULE:-../WittyModule}/kit/web/build-bundle.mjs .",
-    "test": "node --test scripts/test-web.mjs web/app/specs/specs.test.mjs"
+    "test": "node --test scripts/test-web.mjs scripts/test-setup-step.mjs web/app/specs/specs.test.mjs"
   },
   "files": [
     "web",
