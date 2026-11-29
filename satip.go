@@ -73,6 +73,9 @@ func (s *satip) Channels(ctx context.Context) ([]Channel, error) {
 		return nil, withoutAddress(err)
 	}
 	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("the SAT>IP server's channel list couldn't be read (%s)", res.Status)
+	}
 	m, err := ParseM3U(io.LimitReader(res.Body, maxPlaylist))
 	if err != nil {
 		return nil, err

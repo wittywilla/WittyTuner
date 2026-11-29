@@ -356,6 +356,12 @@ func handleServerOpen(m *Manager, w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	m.slots[id] = &slot{o: o, cancel: cancel}
 	m.mu.Unlock()
+	// The server gave up waiting while it opened: nobody will learn this slot, so it would
+	// hold the tuner until the module stopped.
+	if r.Context().Err() != nil {
+		m.releaseSlot(id)
+		return
+	}
 	ans := openAnswer{Slot: id, Channel: o.Channel.ID, Home: o.Home}
 	if o.Stream.Reader == nil {
 		ans.Input, ans.Verified, ans.Recheck = o.Stream.Input, o.Stream.Verified, o.Stream.Recheck != nil

@@ -208,8 +208,12 @@ type M3UEntry struct {
 type M3U struct {
 	GuideURL string
 	Entries  []M3UEntry
-	Skipped  int
+	Skipped  int // entries past MaxEntries, counted and left out
 }
+
+// MaxEntries is the most channels one playlist or provider gives: far more than the biggest real
+// list, and it keeps a playlist of nothing but addresses from using gigabytes of memory.
+const MaxEntries = 100_000
 
 // webLogo keeps a playlist's logo only when it is a web address: a playlist has
 // no business naming files on this machine.
@@ -304,7 +308,11 @@ func ParseM3U(r io.Reader) (*M3U, error) {
 			cur.ID = idOf(firstNonEmpty(cur.EPGID, line) + "|" + cur.Name)
 			cur.Locator = line
 			cur.Encrypted = drm
-			out.Entries = append(out.Entries, *cur)
+			if len(out.Entries) < MaxEntries {
+				out.Entries = append(out.Entries, *cur)
+			} else {
+				out.Skipped++
+			}
 			cur = nil
 			drm = ""
 		}
@@ -518,6 +526,9 @@ func (s *iptv) Channels(ctx context.Context) ([]Channel, error) {
 		return nil, err
 	}
 	s.guide = m.GuideURL
+	if m.Skipped > 0 {
+		s.env.logger().WarnContext(ctx, "the playlist lists more channels than WittyTuner reads: the rest were left out", "tuner", s.cfg.Name, "kept", len(m.Entries), "leftOut", m.Skipped)
+	}
 	local := s.localPlaylist()
 	out := make([]Channel, 0, len(m.Entries))
 	at := make(map[string]int, len(m.Entries))
@@ -648,8 +659,20 @@ func httpInput(addr, ua string, headers http.Header) []string {
 	return append(in, "-i", addr)
 }
 
+// streamProbeTimeout is how long working out what a stream is may take: its first bytes, its
+// playlist and every variant's. A server that sends its headers and then nothing would otherwise
+// hold the opening, and the tuner with it, until the module stopped. A variable for tests.
+var streamProbeTimeout = 20 * time.Second
+
+// errStalled: the stream's server answered, then sent nothing more in time.
+var errStalled = errors.New("the stream's server answered, then sent nothing for a while: the channel may be off the air")
+
 // openHTTPStream reads the start of an address to see what it is.
 func openHTTPStream(ctx context.Context, env Env, ch Channel, ua string, headers http.Header) (*Stream, error) {
+	// The request keeps ctx: a raw MPEG-TS body is read on long after the probe. The variants of
+	// a playlist are checked within the probe's time.
+	probe, cancel := context.WithTimeout(ctx, streamProbeTimeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", ch.Locator, nil)
 	if err != nil {
 		return nil, err
@@ -672,9 +695,17 @@ func openHTTPStream(ctx context.Context, env Env, ch Channel, ua string, headers
 		res.Body.Close()
 		return nil, streamStatusError(res.Status, res.StatusCode)
 	}
+	// The body is read on past the probe for raw MPEG-TS, so it can't be tied to ctx: a timer
+	// closes it instead if the probe's reads take too long, and stops once they're done.
+	var stalled atomic.Bool
+	timer := time.AfterFunc(streamProbeTimeout, func() { stalled.Store(true); res.Body.Close() })
+	defer timer.Stop()
 	head := make([]byte, 4096)
 	n, _ := io.ReadFull(res.Body, head)
 	head = head[:n]
+	if stalled.Load() {
+		return nil, errStalled
+	}
 	ct := strings.ToLower(res.Header.Get("Content-Type"))
 	// DTCP-IP: a licensed device sending a stream that only a licensed player
 	// may open. It reached us still protected, so it stays that way.
@@ -685,6 +716,9 @@ func openHTTPStream(ctx context.Context, env Env, ch Channel, ua string, headers
 	if bytes.Contains(head, []byte("<MPD")) {
 		rest, _ := io.ReadAll(io.LimitReader(res.Body, 2<<20))
 		res.Body.Close()
+		if stalled.Load() {
+			return nil, errStalled
+		}
 		if bytes.Contains(append(head, rest...), []byte("ContentProtection")) {
 			return nil, &EncryptedError{ch.Name, "its DASH manifest uses DRM"}
 		}
@@ -694,6 +728,9 @@ func openHTTPStream(ctx context.Context, env Env, ch Channel, ua string, headers
 	if isHLS {
 		rest, _ := io.ReadAll(io.LimitReader(res.Body, 2<<20))
 		res.Body.Close()
+		if stalled.Load() {
+			return nil, errStalled
+		}
 		all := append(head, rest...)
 		if why := hlsProtection(all); why != "" {
 			return nil, &EncryptedError{ch.Name, why}
@@ -717,7 +754,10 @@ func openHTTPStream(ctx context.Context, env Env, ch Channel, ua string, headers
 					}
 				}
 			}
-			why, read, status := checkVariant(ctx, env, ch.Locator, v, ua, headers)
+			why, read, status := checkVariant(probe, env, ch.Locator, v, ua, headers)
+			if probe.Err() != nil {
+				return nil, errStalled
+			}
 			if why != "" {
 				return nil, &EncryptedError{ch.Name, why}
 			}
@@ -734,9 +774,15 @@ func openHTTPStream(ctx context.Context, env Env, ch Channel, ua string, headers
 	}
 	if n >= 188 && head[0] == 0x47 && (n < 376 || head[188] == 0x47) {
 		// Raw MPEG-TS: read on, starting with what was already read.
+		if !timer.Stop() {
+			return nil, errStalled
+		}
 		return guarded(&prefixed{Reader: io.MultiReader(bytes.NewReader(head), res.Body), c: res.Body}), nil
 	}
 	res.Body.Close()
+	if n == 0 {
+		return nil, errStalled
+	}
 	return &Stream{Input: httpInput(ch.Locator, ua, headers)}, nil
 }
 
