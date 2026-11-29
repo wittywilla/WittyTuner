@@ -30,7 +30,7 @@ jobs:
           [ -z "$bad" ] || { echo "Not executable in git. Run git update-index --chmod=+x on:"; echo "$bad"; exit 1; }
       # The newest patch release: every Go patch fixes security problems in the
       # standard library that programs ship with.
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
           go-version: "1.27.x"
           check-latest: true
@@ -39,11 +39,11 @@ jobs:
         with:
           node-version: 22
       - name: The manifest
-        run: go run github.com/wittywilla/wittymodule/cmd/wittymodule@v0.5.4 check .
+        run: go run github.com/wittywilla/wittymodule/cmd/wittymodule@v0.6.0 check .
       # Tags never move, so a change that keeps the last tag's version could never reach
       # anyone under its own number. Documentation doesn't count.
       - name: Changed since the last tag means a new version
-        run: go run github.com/wittywilla/wittymodule/cmd/wittymodule@v0.5.4 needs-bump .
+        run: go run github.com/wittywilla/wittymodule/cmd/wittymodule@v0.6.0 needs-bump .
       - name: go.mod names released versions only
         run: |
           if grep -q '^replace' go.mod; then echo "go.mod has replace directives, which go install refuses"; exit 1; fi
@@ -60,7 +60,7 @@ jobs:
       - name: Install
         run: if [ -f package-lock.json ]; then npm ci --ignore-scripts --no-audit --no-fund; else npm install --ignore-scripts --no-audit --no-fund; fi
       - run: npm test --if-present
-      - name: Web part
+      - name: Web part, built with the WittyModule kit of the same version as the tool
         run: |
-          git clone --depth 1 --branch v0.5.4 https://github.com/wittywilla/WittyModule "$RUNNER_TEMP/WittyModule"
+          git clone --depth 1 --branch v0.6.0 https://github.com/wittywilla/WittyModule "$RUNNER_TEMP/WittyModule"
           WITTYMODULE="$RUNNER_TEMP/WittyModule" npm run build:bundle
