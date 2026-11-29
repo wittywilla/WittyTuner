@@ -2,7 +2,7 @@
 
 Brings live TV into WittyMediaServer: network tuners, IPTV playlists, capture cards and guide data. You need it if you want live TV or recording.
 
-It's a module of [WittyMediaServer](https://github.com/wittywilla/WittyMediaServer) ([wittymediaserver.com](https://wittymediaserver.com)), on module API 5.
+It's a module of [WittyMediaServer](https://github.com/wittywilla/WittyMediaServer) ([wittymediaserver.com](https://wittymediaserver.com)), on module API 6.
 
 <!-- pictures -->
 
@@ -46,19 +46,19 @@ It also reads guide data from broadcasts (DVB EIT and ATSC PSIP) and from XMLTV 
 
 No channel lists or stream addresses come with it. Band scans only say where a channel could be.
 
-Since 0.4.0 (module API 5) WittyTuner owns its whole part of live TV: the tuners, their channels and the guide sources are in its own database, and Settings → Live TV & tuners, the first-run step and the encrypted-channels page are its own screens. The guide, recordings, favourites and sets stay with the server, which opens every channel through WittyTuner and watches every stream itself.
+Since 0.4.0 WittyTuner owns its whole part of live TV: the tuners, their channels and the guide sources are in its own database, and Settings → Live TV & tuners, the first-run step and the encrypted-channels page are its own screens. The guide, recordings, favourites and sets stay with the server, which opens every channel through WittyTuner and watches every stream itself.
 
 How to use it is in **Help** inside WittyMediaServer: see Channels and live TV.
 
 ## How to get it
 
-An admin adds it from the module store inside WittyMediaServer: **Settings → Modules**, then **Browse the store**, then **Add** beside WittyTuner. This version needs a WittyMediaServer of module API 6 (0.9.0-alpha or later). The range this version fits is in `module.json`: 0.9.0-alpha through 0.9.x. The server takes modules made for its own series only, so older servers can't use this version. How modules work on the server is in its [docs/MODULES.md](https://github.com/wittywilla/WittyMediaServer/blob/master/docs/MODULES.md).
+An admin adds it from the module store inside WittyMediaServer: **Settings → Module store**, then **Browse**, then **Install** beside WittyTuner. This version needs a WittyMediaServer of module API 6 (0.9.0-alpha or later). The range this version fits is in `module.json`: 0.9.0-alpha through 0.9.x. The server takes modules made for its own series only: this version is for 0.9 servers, and servers 0.8.x keep the 0.5.x line. How modules work on the server is in its [docs/MODULES.md](https://github.com/wittywilla/WittyMediaServer/blob/v0.9.0-alpha/docs/MODULES.md).
 
 ## What it needs
 
 - FFmpeg, which comes with the server.
 - A tuner or an IPTV playlist.
-- [WittyModule](https://github.com/wittywilla/WittyModule) 0.5.4, which is how a server talks to it, built in.
+- [WittyModule](https://github.com/wittywilla/WittyModule) 0.6.0, which is how a server talks to it, built in.
 
 It asks the server for four permissions: network, running programs, devices, and a data folder of its own for its database. It's written in Go with no cgo.
 
@@ -77,7 +77,7 @@ On macOS and FreeBSD the server has no sandbox for a module's helper: it gets a 
 
 ## In the apps
 
-WittyTuner is a service (module API 5: WittyMediaServer `docs/MODULES-API5.md`):
+WittyTuner is a service (module API 6: WittyMediaServer `docs/MODULES-API5.md`):
 
 - **Its routes** (`integration.json`, package `api`) are mounted by the server at `/api/modules/wittytuner/…`: the tuners, their channels and checks, duplicate channels, the guide sources, and the first-run step. Every one but the encrypted-channels page (`/encrypted-help`, for anyone signed in) is an administrator's.
 - **Its own routes for the server** (`/tv/…`, never a person's): every channel for the guide, opening one within its tuner's limit (MPEG-TS handed over, or an address FFmpeg opens under the server's own rules), letting it go, looking at a playlist again, and what the server's guard saw. The server never takes WittyTuner's word that a channel is clear.
@@ -115,7 +115,7 @@ That builds with WittyModule's web builder (`kit/web/build-bundle.mjs`, from a W
 
 To use it as a library, `wittytuner.New(driver, config, env)` gives a source with `Channels` and `Open`. `wittytuner.Drivers(env)` describes every driver and its settings, and `wittytuner.Discover(ctx, env)` looks for tuners. The custom command driver stays off unless the host sets `Env.AllowCommands`.
 
-**Working on a Mac?** Start with WittyMediaServer's [MAC-START-HERE.md](https://github.com/wittywilla/WittyMediaServer/blob/v0.8.1-alpha/MAC-START-HERE.md): what to install, what to clone, and every Mac task in order: this repository's is item 7.5 (#26).
+**Working on a Mac?** Start with WittyMediaServer's [MAC-START-HERE.md](https://github.com/wittywilla/WittyMediaServer/blob/v0.9.0-alpha/MAC-START-HERE.md): what to install, what to clone, and every Mac task in order: this repository's is item 7.5 (#26).
 
 ## Licence
 
