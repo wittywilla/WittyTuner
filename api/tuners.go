@@ -376,6 +376,12 @@ func (m *Manager) Create(ctx context.Context, t *Tuner) (*Tuner, error) {
 	if len(t.Name) > 200 {
 		return nil, errors.New("the name is too long")
 	}
+	if t.Driver == "demo" {
+		if t.Options == nil {
+			t.Options = map[string]string{}
+		}
+		tuner.ChooseDemoPort(t.Options)
+	}
 	check, err := m.newSource(ctx, t.Driver, tuner.Config{Name: t.Name, Options: cloneMap(t.Options)})
 	if err != nil {
 		return nil, err

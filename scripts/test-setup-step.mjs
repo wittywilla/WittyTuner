@@ -67,3 +67,9 @@ test('while it asks, the step has Back and a way on', async () => {
   assert.match(html, /Asking WittyTuner/)
   assert.match(html, /<nav><button>Back<\/button><button>Set it up later<\/button><\/nav>/)
 })
+
+test('a demo tuner that can’t be added says why', async () => {
+  const src = (await import('node:fs')).readFileSync(join(root, 'web/app/SetupStep.tsx'), 'utf8')
+  assert.match(src, /setDemoErr\(sentence\(e\?\.message\)/)
+  assert.match(src, /role="alert">\{demoErr\}/)
+})

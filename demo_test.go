@@ -180,3 +180,28 @@ func TestDemoSettingsChecked(t *testing.T) {
 		t.Errorf("busy port: %v", err)
 	}
 }
+
+// Another program on the demo tuner's usual port: one added without a port of its own is given
+// the next free one, which is kept in its settings so its channels stay where they are.
+func TestDemoTunerTakesAFreePort(t *testing.T) {
+	busy, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", DemoDefaultPort))
+	if err != nil {
+		t.Skipf("the usual port is already taken here, which is what this test makes: %v", err)
+	}
+	defer busy.Close()
+	o := map[string]string{}
+	got := ChooseDemoPort(o)
+	if got == "" || got == DemoDefaultPort || o["port"] != got {
+		t.Fatalf("port %q, options %v", got, o)
+	}
+	d, err := demoDevice(o)
+	if err != nil {
+		t.Fatalf("the chosen port can't be used: %v", err)
+	}
+	d.release()
+	// A port someone chose is theirs, busy or not.
+	mine := map[string]string{"port": DemoDefaultPort}
+	if got := ChooseDemoPort(mine); got != DemoDefaultPort {
+		t.Fatalf("a chosen port was changed to %q", got)
+	}
+}

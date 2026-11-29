@@ -34,9 +34,14 @@ export default function SetupStep({ info, next, back }: StepProps) {
   }
   useEffect(() => { load(); return () => asking.current?.abort() }, [])
   const [demo, setDemo] = useState(false)
+  const [demoErr, setDemoErr] = useState('')
+  // What went wrong is said beside the button, which stays, to try again.
   const addDemo = async () => {
     setDemo(true)
-    try { await api.post(T + '/tuners', { driver: 'demo', name: 'Demo tuner', options: {}, enabled: true }); load() } catch { /* the button stays, to try again */ } finally { setDemo(false) }
+    setDemoErr('')
+    try { await api.post(T + '/tuners', { driver: 'demo', name: 'Demo tuner', options: {}, enabled: true }); load() }
+    catch (e: any) { setDemoErr(sentence(e?.message) || 'The demo tuner couldn’t be added.') }
+    finally { setDemo(false) }
   }
   // Moving on tells the server the step was gone through, or put off when nothing was added, so
   // Home doesn't ask for it again (POST /setup/tv, as the SDUI page's own Finish does).
@@ -80,6 +85,7 @@ export default function SetupStep({ info, next, back }: StepProps) {
       {!tuners.some((t) => t.driver === 'demo') && drivers.some((d) => d.id === 'demo' && d.available) && (
         <p className="tvs-note">No tuner or playlist yet? <Button size="sm" disabled={demo} onClick={() => void addDemo()}>{demo ? 'Adding…' : 'Try a demo tuner'}</Button> Pretend channels and a guide, made on this server, so you can try the guide, recording and WittyTV now. Remove it any time in Settings.</p>
       )}
+      {demoErr && <p className="tvs-note" role="alert">{demoErr}</p>}
       {open && <TunerSetup drivers={drivers} inSetup onClose={() => { setOpen(false); load() }} onAdded={() => api.get<Tuner[]>(T + '/tuners').then(setTuners).catch(() => {})} />}
       <LaterNote info={info} />
       <StepActions back={back}>
@@ -87,4 +93,11 @@ export default function SetupStep({ info, next, back }: StepProps) {
       </StepActions>
     </section>
   )
+}
+
+// sentence: an error as the server words it, starting with a capital and ending with a full stop.
+function sentence(m?: string) {
+  const t = (m || '').trim()
+  if (!t) return ''
+  return t[0].toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? '' : '.')
 }
