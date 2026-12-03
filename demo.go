@@ -410,6 +410,34 @@ var fontFile = sync.OnceValue(func() string {
 	return ""
 })
 
+// drawtextIn says whether this FFmpeg has the drawtext filter, asked once per FFmpeg. Not every
+// build has it: drawtext needs FreeType, which Homebrew's FFmpeg on a Mac is built without.
+// Without it the channels have no words, rather than FFmpeg refusing the whole channel.
+func drawtextIn(ctx context.Context, env Env) bool {
+	drawtextMu.Lock()
+	defer drawtextMu.Unlock()
+	if has, ok := drawtextSeen[env.FFmpeg]; ok {
+		return has
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	out, err := env.command(ctx, env.FFmpeg, "-hide_banner", "-filters").Output()
+	if err != nil {
+		return false // not remembered: the next channel asks again
+	}
+	has := slices.ContainsFunc(strings.Split(string(out), "\n"), func(line string) bool {
+		f := strings.Fields(line)
+		return len(f) >= 2 && f[1] == "drawtext"
+	})
+	drawtextSeen[env.FFmpeg] = has
+	return has
+}
+
+var (
+	drawtextMu   sync.Mutex
+	drawtextSeen = map[string]bool{}
+)
+
 // filterText escapes words for drawtext, inside single quotes in a filter graph.
 func filterText(s string) string {
 	var b strings.Builder
@@ -430,8 +458,9 @@ func filterPath(p string) string {
 	return strings.ReplaceAll(p, ":", `\:`)
 }
 
-// demoArgs is FFmpeg's command for a channel: picture, stereo sound, MPEG-TS on stdout.
-func demoArgs(c demoChannel) []string {
+// demoArgs is FFmpeg's command for a channel: picture, stereo sound, MPEG-TS on stdout. font is
+// the font its words are drawn in, "" for a channel without words.
+func demoArgs(c demoChannel, font string) []string {
 	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin"}
 	if c.clip {
 		args = append(args, "-re", "-stream_loop", "-1", "-i", c.source, "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000")
@@ -439,8 +468,8 @@ func demoArgs(c demoChannel) []string {
 		args = append(args, "-re", "-f", "lavfi", "-i", c.source, "-f", "lavfi", "-i", "sine=frequency=440:beep_factor=4:sample_rate=48000")
 	}
 	v := "[0:v]scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25"
-	if f := fontFile(); f != "" {
-		font := "fontfile='" + filterPath(f) + "':fontsize=26:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=8"
+	if font != "" {
+		font := "fontfile='" + filterPath(font) + "':fontsize=26:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=8"
 		v += ",drawtext=" + font + ":text='" + filterText(c.number+" "+c.name) + "':x=24:y=20"
 		v += ",drawtext=" + font + ":text='DEMO':x=w-tw-24:y=20"
 		v += ",drawtext=" + font + ":text='%{localtime\\:%X}':x=w-tw-24:y=h-th-20"
@@ -509,7 +538,11 @@ func (d *demoDev) handleStream(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel = context.WithTimeout(ctx, after)
 		defer cancel()
 	}
-	cmd := env.command(ctx, env.FFmpeg, demoArgs(c)...)
+	font := ""
+	if drawtextIn(ctx, env) {
+		font = fontFile()
+	}
+	cmd := env.command(ctx, env.FFmpeg, demoArgs(c, font)...)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		http.Error(w, err.Error(), 500)
