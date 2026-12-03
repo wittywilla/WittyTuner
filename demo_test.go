@@ -205,3 +205,26 @@ func TestDemoTunerTakesAFreePort(t *testing.T) {
 		t.Fatalf("a chosen port was changed to %q", got)
 	}
 }
+
+// An FFmpeg without drawtext (Homebrew's on a Mac has no FreeType) still makes the channels,
+// without words: drawtext in the command would make FFmpeg refuse every channel.
+func TestDemoChannelsWithoutDrawtext(t *testing.T) {
+	fake := func(filters string) Env {
+		return Env{FFmpeg: "ffmpeg-" + filters, Command: func(ctx context.Context, name string, args ...string) *exec.Cmd {
+			return exec.CommandContext(ctx, "printf", "%s", " TSC drawbox  V->V  Draw a box.\n .. "+filters+"  V->V  A filter.\n")
+		}}
+	}
+	if drawtextIn(context.Background(), fake("scale")) {
+		t.Error("an FFmpeg listing only drawbox and scale was taken to have drawtext")
+	}
+	if !drawtextIn(context.Background(), fake("drawtext")) {
+		t.Error("an FFmpeg listing drawtext was taken not to have it")
+	}
+	c := demoChannel{number: "1", name: "News", source: "testsrc2=size=640x360:rate=25"}
+	if args := strings.Join(demoArgs(c, ""), " "); strings.Contains(args, "drawtext") {
+		t.Errorf("no font, yet drawtext: %s", args)
+	}
+	if args := strings.Join(demoArgs(c, "/fonts/Sans.ttf"), " "); !strings.Contains(args, "drawtext=fontfile='/fonts/Sans.ttf'") {
+		t.Errorf("a font, yet no drawtext: %s", args)
+	}
+}
