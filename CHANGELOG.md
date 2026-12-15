@@ -3,6 +3,12 @@
 What changed in WittyTuner, newest first. What changed before it had a repository of its own is in the
 [WittyMediaServer changelog](https://github.com/wittywilla/WittyMediaServer/blob/master/CHANGELOG.md).
 
+## 0.6.1
+
+### What's fixed
+
+- **Demo channels play with an FFmpeg that has no drawtext.** Some FFmpeg builds, Homebrew's on a Mac among them, leave out the filter that writes words on a picture, and FFmpeg then refused every demo channel. WittyTuner now asks FFmpeg once whether it has the filter; without it the demo channels play with no channel name, clock or DEMO label on the picture.
+
 ## 0.6.0
 
 ### What's new
