@@ -13,37 +13,35 @@ use tokio::net::TcpStream;
 use tokio::time::timeout;
 use url::Url;
 
+use crate::error::EncryptedError;
 use crate::error::{Error, Result};
-use crate::iptv::{basic_auth, first_non_empty, open_http_stream, parse_m3u, MAX_PLAYLIST};
+use crate::iptv::{MAX_PLAYLIST, basic_auth, first_non_empty, open_http_stream, parse_m3u};
 use crate::network::device_base;
 use crate::noaddress::without_address;
-use crate::tuner::{no_scan, Channel, Config, Driver, Env, Field, Headers, Info, ProgressFn, ScanOptions, Source, Stream};
-use crate::error::EncryptedError;
+use crate::tuner::{Channel, Config, Driver, Env, Field, Headers, Info, ProgressFn, ScanOptions, Source, Stream, no_scan};
 
 /// The drivers this module registers: `backend`.
 pub fn drivers() -> Vec<Driver> {
-    vec![
-        Driver::new(
-            "backend",
-            "External TV backend",
-            "mock",
-            "A TV server you already run, over an open protocol: an HTTP API with an M3U channel list and XMLTV guide, or SVDRP. Tried against stand-in servers only.",
-            vec![
-                Field::new("protocol", "Protocol", "select").required().default_value("http-m3u").options(&["http-m3u", "svdrp"]),
-                Field::new("address", "Server address", "text").required().help("http://host:port for HTTP; host for SVDRP."),
-                Field::new("username", "User name", "text"),
-                Field::new("password", "Password", "password"),
-                Field::new("playlistPath", "Channel list path", "text").default_value("/playlist/channels.m3u").help("HTTP only."),
-                Field::new("guidePath", "Guide path", "text").default_value("/xmltv/channels").help("HTTP only."),
-                Field::new("svdrpPort", "SVDRP port", "number").default_value("6419"),
-                Field::new("streamPort", "Streaming port", "number")
-                    .default_value("3000")
-                    .help("SVDRP only: the HTTP streaming plugin's port."),
-                Field::new("streams", "Streams at once", "number"),
-            ],
-            build,
-        ),
-    ]
+    vec![Driver::new(
+        "backend",
+        "External TV backend",
+        "mock",
+        "A TV server you already run, over an open protocol: an HTTP API with an M3U channel list and XMLTV guide, or SVDRP. Tried against stand-in servers only.",
+        vec![
+            Field::new("protocol", "Protocol", "select").required().default_value("http-m3u").options(&["http-m3u", "svdrp"]),
+            Field::new("address", "Server address", "text").required().help("http://host:port for HTTP; host for SVDRP."),
+            Field::new("username", "User name", "text"),
+            Field::new("password", "Password", "password"),
+            Field::new("playlistPath", "Channel list path", "text").default_value("/playlist/channels.m3u").help("HTTP only."),
+            Field::new("guidePath", "Guide path", "text").default_value("/xmltv/channels").help("HTTP only."),
+            Field::new("svdrpPort", "SVDRP port", "number").default_value("6419"),
+            Field::new("streamPort", "Streaming port", "number")
+                .default_value("3000")
+                .help("SVDRP only: the HTTP streaming plugin's port."),
+            Field::new("streams", "Streams at once", "number"),
+        ],
+        build,
+    )]
 }
 
 fn build(c: Config, e: Env) -> Result<Box<dyn Source>> {
@@ -155,10 +153,8 @@ impl Source for Backend {
         for (k, v) in self.headers() {
             req = req.header(k, v);
         }
-        let res = req
-            .send()
-            .await
-            .map_err(|e| Error::msg(format!("the backend could not be reached: {}", without_address(&Error::from(e)))))?;
+        let res =
+            req.send().await.map_err(|e| Error::msg(format!("the backend could not be reached: {}", without_address(&Error::from(e)))))?;
         let status = res.status();
         if status.as_u16() == 401 || status.as_u16() == 403 {
             return Err(Error::msg("the backend refused the user name and password"));
@@ -207,11 +203,8 @@ impl Source for Backend {
         if u.scheme() != "http" && u.scheme() != "https" {
             return Err(not_stream());
         }
-        let host = if self.host.is_empty() {
-            Url::parse(&self.base).map(|b| hostname(&b)).map_err(|e| Error::msg(e))?
-        } else {
-            self.host.clone()
-        };
+        let host =
+            if self.host.is_empty() { Url::parse(&self.base).map(|b| hostname(&b)).map_err(|e| Error::msg(e))? } else { self.host.clone() };
         if !hostname(&u).eq_ignore_ascii_case(&host) {
             return Err(Error::msg("streams stay on the backend's own host"));
         }
@@ -222,10 +215,8 @@ impl Source for Backend {
 /// Reads at most `limit` bytes of a response body, as the Go code did with a limited reader.
 async fn read_limited(mut res: reqwest::Response, limit: usize) -> Result<Vec<u8>> {
     let mut body = Vec::new();
-    while let Some(chunk) = res
-        .chunk()
-        .await
-        .map_err(|e| Error::msg(format!("the backend could not be reached: {}", without_address(&Error::from(e)))))?
+    while let Some(chunk) =
+        res.chunk().await.map_err(|e| Error::msg(format!("the backend could not be reached: {}", without_address(&Error::from(e)))))?
     {
         let room = limit - body.len();
         if chunk.len() >= room {

@@ -41,7 +41,9 @@ mod tests {
 
     #[test]
     fn device_base_cases() {
-        for (i, want) in [("192.168.1.5", "http://192.168.1.5"), ("http://box:5004/", "http://box:5004"), ("https://x.test/a/b", "https://x.test")] {
+        for (i, want) in
+            [("192.168.1.5", "http://192.168.1.5"), ("http://box:5004/", "http://box:5004"), ("https://x.test/a/b", "https://x.test")]
+        {
             assert_eq!(device_base(i).unwrap(), want, "{i}");
         }
         assert!(device_base("ftp://x").is_err());

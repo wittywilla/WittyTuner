@@ -1,11 +1,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use futures_util::StreamExt;
-
 use super::testhttp::{Resp, Server, serve, ts_packet};
 use super::*;
-use crate::error::is_encrypted;
 use crate::tuner::new_source;
 
 /// A stand-in for an Xtream-style panel, with generated channels.
@@ -276,7 +273,11 @@ async fn xtream_many_channels() {
     assert!(began.elapsed() < std::time::Duration::from_secs(5), "{N} channels took {:?}", began.elapsed());
     let last = &list[N - 1];
     assert!(
-        last.id == (1000 + N - 1).to_string() && last.number == N.to_string() && last.group == "Sport" && last.catchup == "xc" && last.catchup_days == 2,
+        last.id == (1000 + N - 1).to_string()
+            && last.number == N.to_string()
+            && last.group == "Sport"
+            && last.catchup == "xc"
+            && last.catchup_days == 2,
         "{last:?}"
     );
 }
@@ -367,11 +368,4 @@ fn flexible_numbers() {
         let v: V = serde_json::from_str(&format!(r#"{{"s":{raw},"n":{raw}}}"#)).unwrap_or_else(|e| panic!("{raw}: {e}"));
         assert_eq!((v.s.0.as_str(), v.n.0), (s, n), "{raw}");
     }
-}
-
-#[allow(dead_code)]
-fn unused() {
-    let _ = is_encrypted;
-    let _: Option<EncryptedError> = None;
-    let _ = futures_util::stream::empty::<()>().next();
 }

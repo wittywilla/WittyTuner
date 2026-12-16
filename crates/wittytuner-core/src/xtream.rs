@@ -144,10 +144,8 @@ impl Xtream {
         if !ua.is_empty() {
             req = req.header("User-Agent", ua);
         }
-        let res = req
-            .send()
-            .await
-            .map_err(|e| Error::msg(format!("the provider could not be reached: {}", without_address(&Error::from(e)))))?;
+        let res =
+            req.send().await.map_err(|e| Error::msg(format!("the provider could not be reached: {}", without_address(&Error::from(e)))))?;
         let code = res.status().as_u16();
         if code == 401 || code == 403 {
             self.refused("refused");
@@ -187,8 +185,7 @@ impl Xtream {
         struct Account {
             user_info: Option<Info>,
         }
-        let acct: Account =
-            serde_json::from_slice(&body).map_err(|_| Error::msg("that address didn't answer as an Xtream Codes panel"))?;
+        let acct: Account = serde_json::from_slice(&body).map_err(|_| Error::msg("that address didn't answer as an Xtream Codes panel"))?;
         let Some(u) = acct.user_info.filter(|u| u.auth.0 != 0) else {
             self.refused("refused");
             return Err(Error::msg(REFUSED));
@@ -221,7 +218,11 @@ impl Xtream {
             category_name: FlexString,
         }
         let list: Vec<Category> = serde_json::from_slice(&body).unwrap_or_default();
-        Ok(list.into_iter().filter(|c| !c.category_id.0.is_empty()).map(|c| (c.category_id.0, c.category_name.0.trim().to_string())).collect())
+        Ok(list
+            .into_iter()
+            .filter(|c| !c.category_id.0.is_empty())
+            .map(|c| (c.category_id.0, c.category_name.0.trim().to_string()))
+            .collect())
     }
 
     /// Reads the channel list one channel at a time, as it arrives: a big provider lists tens of

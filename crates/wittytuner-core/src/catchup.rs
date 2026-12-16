@@ -291,14 +291,8 @@ enum Part {
     Second,
 }
 
-const LONG: Words = [
-    ("yyyy", Part::Year),
-    ("MM", Part::Month),
-    ("dd", Part::Day),
-    ("HH", Part::Hour),
-    ("mm", Part::Minute),
-    ("ss", Part::Second),
-];
+const LONG: Words =
+    [("yyyy", Part::Year), ("MM", Part::Month), ("dd", Part::Day), ("HH", Part::Hour), ("mm", Part::Minute), ("ss", Part::Second)];
 const SHORT: Words = [("Y", Part::Year), ("m", Part::Month), ("d", Part::Day), ("H", Part::Hour), ("M", Part::Minute), ("S", Part::Second)];
 
 fn format_part(p: Part, t: Timestamp) -> String {

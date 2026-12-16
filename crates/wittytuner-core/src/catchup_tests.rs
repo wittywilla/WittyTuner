@@ -61,11 +61,7 @@ fn archive_url_for_every_mode() {
             chan("append", "http://live.test/ch.m3u8?token=a", "?utc={utc}&lutc={lutc}"),
             format!("http://live.test/ch.m3u8?token=a&utc={s}&lutc={n}"),
         ),
-        (
-            "append to one without",
-            chan("append", "http://live.test/ch.m3u8", "?utc={utc}"),
-            format!("http://live.test/ch.m3u8?utc={s}"),
-        ),
+        ("append to one without", chan("append", "http://live.test/ch.m3u8", "?utc={utc}"), format!("http://live.test/ch.m3u8?utc={s}")),
         ("shift", chan("shift", "http://live.test/ch.ts", ""), format!("http://live.test/ch.ts?utc={s}&lutc={n}")),
         (
             "shift after a query",
@@ -207,7 +203,10 @@ fn parse_m3u_catchup() {
     let none = HashMap::new();
     let old = [
         (attrs(&[("timeshift", "5")]), want("shift", 5, "")),
-        (attrs(&[("timeshift", "4"), ("catchup-source", "http://archive.test/g/{utc}")]), want("default", 4, "http://archive.test/g/{utc}")),
+        (
+            attrs(&[("timeshift", "4"), ("catchup-source", "http://archive.test/g/{utc}")]),
+            want("default", 4, "http://archive.test/g/{utc}"),
+        ),
         (attrs(&[]), want("", 0, "")),
         (attrs(&[("catchup", "shift")]), want("", 0, "")),
     ];
