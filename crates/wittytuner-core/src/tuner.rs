@@ -613,3 +613,119 @@ pub async fn no_scan(s: &dyn Source, progress: ProgressFn<'_>) -> Result<Vec<Cha
     }
     ch
 }
+
+/// A source's logo address if it is a web address (http or https), else "".
+pub fn web_logo(s: &str) -> String {
+    let s = s.trim();
+    let l = s.to_ascii_lowercase();
+    if l.starts_with("http://") || l.starts_with("https://") { s.to_string() } else { String::new() }
+}
+
+/// A channel as the module layer shows it to the server and the settings page (what a tuner's stored
+/// channel looks like on the wire): the source's [`Channel`] plus what the host knows about it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChannelView {
+    /// The host's id for the channel.
+    pub id: i64,
+    /// The tuner it belongs to.
+    #[serde(rename = "tunerId")]
+    pub tuner_id: i64,
+    /// The channel's id within its source ([`Channel::id`]).
+    #[serde(rename = "sourceId")]
+    pub source_id: String,
+    /// What the viewer sees: the owner's choice, else the source's.
+    pub number: String,
+    /// What the viewer sees: the owner's choice, else the source's.
+    pub name: String,
+    /// Its group.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub group: String,
+    /// Its call sign.
+    #[serde(rename = "callsign", skip_serializing_if = "String::is_empty")]
+    pub call_sign: String,
+    /// The source's logo address, only if it is http or https.
+    #[serde(rename = "logoUrl", skip_serializing_if = "String::is_empty")]
+    pub logo_url: String,
+    /// High definition.
+    #[serde(skip_serializing_if = "is_false")]
+    pub hd: bool,
+    /// A radio channel.
+    #[serde(skip_serializing_if = "is_false")]
+    pub radio: bool,
+    /// Why it is encrypted ("" = not known to be).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub encrypted: String,
+    /// `encrypted`, `clear` or `unknown` (nobody can tell until it is tuned).
+    pub security: String,
+    /// An ATSC 3.0 broadcast.
+    #[serde(skip_serializing_if = "is_false")]
+    pub atsc3: bool,
+    /// As the source names it.
+    #[serde(rename = "videoCodec", skip_serializing_if = "String::is_empty")]
+    pub video_codec: String,
+    /// As the source names it.
+    #[serde(rename = "audioCodec", skip_serializing_if = "String::is_empty")]
+    pub audio_codec: String,
+    /// Why this channel may not be recorded.
+    #[serde(rename = "noRecord", skip_serializing_if = "String::is_empty")]
+    pub no_record: String,
+    /// MPEG program number.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub program: i64,
+    /// Shown in the guide.
+    pub enabled: bool,
+    /// The XMLTV channel id.
+    #[serde(rename = "epgId", skip_serializing_if = "String::is_empty")]
+    pub epg_id: String,
+    /// The source keeps this many days of what it showed.
+    #[serde(rename = "catchupDays", skip_serializing_if = "is_zero")]
+    pub catchup_days: i64,
+    /// What the last check or tune found: `ok`, `failing`, or "" for not yet.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub health: String,
+    /// Words about `health`.
+    #[serde(rename = "healthMsg", skip_serializing_if = "String::is_empty")]
+    pub health_msg: String,
+}
+
+impl ChannelView {
+    /// `encrypted`, `clear` or `unknown` for a source's channel: the source's own word if it gave one.
+    pub fn security_of(ch: &Channel) -> &'static str {
+        if !ch.encrypted.is_empty() {
+            "encrypted"
+        } else if ch.checked {
+            "clear"
+        } else {
+            "unknown"
+        }
+    }
+
+    /// The view of a source's channel, as the host stores it under `tuner_id`.
+    pub fn from_channel(id: i64, tuner_id: i64, enabled: bool, ch: &Channel) -> Self {
+        ChannelView {
+            id,
+            tuner_id,
+            source_id: ch.id.clone(),
+            number: ch.number.clone(),
+            name: ch.name.clone(),
+            group: ch.group.clone(),
+            call_sign: ch.call_sign.clone(),
+            logo_url: web_logo(&ch.logo),
+            hd: ch.hd,
+            radio: ch.radio,
+            encrypted: ch.encrypted.clone(),
+            security: Self::security_of(ch).to_string(),
+            atsc3: ch.atsc3,
+            video_codec: ch.video_codec.clone(),
+            audio_codec: ch.audio_codec.clone(),
+            no_record: ch.no_record.clone(),
+            program: ch.program,
+            enabled,
+            epg_id: ch.epg_id.clone(),
+            catchup_days: ch.catchup_days,
+            health: String::new(),
+            health_msg: String::new(),
+        }
+    }
+}
