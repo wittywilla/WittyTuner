@@ -174,7 +174,6 @@ const (
 // probeTimedOut is said when a channel didn't answer in time: not the same as one with no picture or sound.
 const probeTimedOut = "The channel didn't answer in time."
 
-
 // pickTestChannel is the first channel in the guide that isn't known to be encrypted, TV before radio.
 func pickTestChannel(list []*Channel) (*Channel, int) {
 	var radio *Channel
