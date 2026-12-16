@@ -77,7 +77,7 @@ On macOS and FreeBSD the server has no sandbox for a module's helper: it gets a 
 
 ## In the apps
 
-WittyTuner is a service (module API 6: WittyMediaServer `docs/MODULES-API5.md`):
+WittyTuner is a service (module API 6: WittyMediaServer `docs/MODULES-API6.md`):
 
 - **Its routes** (`integration.json`, package `api`) are mounted by the server at `/api/modules/wittytuner/…`: the tuners, their channels and checks, duplicate channels, the guide sources, and the first-run step. Every one but the encrypted-channels page (`/encrypted-help`, for anyone signed in) is an administrator's.
 - **Its own routes for the server** (`/tv/…`, never a person's): every channel for the guide, opening one within its tuner's limit (MPEG-TS handed over, or an address FFmpeg opens under the server's own rules), letting it go, looking at a playlist again, and what the server's guard saw. The server never takes WittyTuner's word that a channel is clear.
