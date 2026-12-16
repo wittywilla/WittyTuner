@@ -120,10 +120,20 @@ pub struct Channel {
     pub guide_shift: i64,
 }
 
+/// What asking again about a stream found.
+#[derive(Debug, Default)]
+pub struct Rechecked {
+    /// Why the stream is now encrypted, or "".
+    pub why: String,
+    /// How long until it's worth asking again.
+    pub next: Duration,
+    /// A failure to find out, which says nothing about the stream (`why` and `next` still stand).
+    pub error: Option<Error>,
+}
+
 /// Asks again about a stream that can change while it plays: says why the stream is now encrypted (or ""),
-/// and how long until it is worth asking again. An error is a failure to find out, which says nothing
-/// about the stream.
-pub type Recheck = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = Result<(String, Duration)>> + Send>> + Send + Sync>;
+/// how long until it is worth asking again, and whether finding out failed.
+pub type Recheck = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = Rechecked> + Send>> + Send + Sync>;
 
 /// An open channel: `reader` for raw MPEG-TS, else `input` for FFmpeg.
 #[derive(Default)]
