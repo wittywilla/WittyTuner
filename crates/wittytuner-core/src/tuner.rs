@@ -1,0 +1,612 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 WittyWilla and contributors
+
+//! The common way to reach tuners: [`Source`] (one configured tuner), [`Driver`] (one kind of tuner),
+//! [`Channel`], [`Stream`], discovery, and the rule that every raw MPEG-TS stream passes the guard.
+
+use std::collections::HashMap;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use bytes::Bytes;
+use futures_core::Stream as FStream;
+use serde::{Deserialize, Serialize};
+
+use crate::error::{EncryptedError, Error, Result};
+use crate::mpegts::{Guard, GuardHandle};
+use crate::programs::{Programs, SystemPrograms};
+
+/// A stream of raw bytes (MPEG-TS), handed on without copying.
+pub type ByteStream = Pin<Box<dyn FStream<Item = std::io::Result<Bytes>> + Send>>;
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+fn is_zero<T: Default + PartialEq>(n: &T) -> bool {
+    *n == T::default()
+}
+
+/// One channel a source offers.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Channel {
+    /// Stable within the source.
+    pub id: String,
+    /// The channel number as the source writes it.
+    pub number: String,
+    /// Its name.
+    pub name: String,
+    /// Its group.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub group: String,
+    /// Its call sign.
+    #[serde(rename = "callsign", skip_serializing_if = "String::is_empty")]
+    pub call_sign: String,
+    /// How the driver finds it again.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub locator: String,
+    /// An address given by the source.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub logo: String,
+    /// XMLTV channel id.
+    #[serde(rename = "epgId", skip_serializing_if = "String::is_empty")]
+    pub epg_id: String,
+    /// High definition.
+    #[serde(skip_serializing_if = "is_false")]
+    pub hd: bool,
+    /// A radio channel.
+    #[serde(skip_serializing_if = "is_false")]
+    pub radio: bool,
+    /// MPEG program number.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub program: i64,
+    /// Why this channel cannot be tuned ("" = it can).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub encrypted: String,
+    /// The source says for itself whether this channel is protected, so no `encrypted` reason means it is
+    /// clear. Otherwise nobody knows until the channel is first tuned.
+    #[serde(skip_serializing_if = "is_false")]
+    pub checked: bool,
+    /// An ATSC 3.0 (NextGen TV) broadcast.
+    #[serde(skip_serializing_if = "is_false")]
+    pub atsc3: bool,
+    /// As the source names it: HEVC, MPEG2...
+    #[serde(rename = "videoCodec", skip_serializing_if = "String::is_empty")]
+    pub video_codec: String,
+    /// AC4, AC3...
+    #[serde(rename = "audioCodec", skip_serializing_if = "String::is_empty")]
+    pub audio_codec: String,
+    /// Why the device says this channel may not be recorded.
+    #[serde(rename = "noRecord", skip_serializing_if = "String::is_empty")]
+    pub no_record: String,
+    /// The source keeps what it showed for this many days.
+    #[serde(rename = "catchupDays", skip_serializing_if = "is_zero")]
+    pub catchup_days: i64,
+    /// How to ask for it (default, append, shift, flussonic or xc).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub catchup: String,
+    /// The source's own template for the address, which can hold a login as `locator` can.
+    #[serde(rename = "catchupSource", skip_serializing_if = "String::is_empty")]
+    pub catchup_source: String,
+    /// Unix seconds, set by the host, only to ask `open` for what the channel showed then.
+    #[serde(rename = "archiveStart", skip_serializing_if = "is_zero")]
+    pub archive_start: i64,
+    /// Unix seconds, see `archive_start`.
+    #[serde(rename = "archiveEnd", skip_serializing_if = "is_zero")]
+    pub archive_end: i64,
+    /// The user agent the address wants (#EXTVLCOPT, the "address|User-Agent=..." form).
+    #[serde(rename = "userAgent", skip_serializing_if = "String::is_empty")]
+    pub user_agent: String,
+    /// The referrer the address wants.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub referrer: String,
+    /// Other addresses for the same channel, tried in turn when one won't open. Like `locator`, they can
+    /// hold a login.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub alternates: Vec<String>,
+    /// The playlist's tvg-language.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub language: String,
+    /// The playlist's tvg-country.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub country: String,
+    /// How many minutes its guide is moved by (tvg-shift, in hours).
+    #[serde(rename = "guideShift", skip_serializing_if = "is_zero")]
+    pub guide_shift: i64,
+}
+
+/// Asks again about a stream that can change while it plays: says why the stream is now encrypted (or ""),
+/// and how long until it is worth asking again. An error is a failure to find out, which says nothing
+/// about the stream.
+pub type Recheck = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = Result<(String, Duration)>> + Send>> + Send + Sync>;
+
+/// An open channel: `reader` for raw MPEG-TS, else `input` for FFmpeg.
+#[derive(Default)]
+pub struct Stream {
+    /// Raw MPEG-TS, if the driver hands it over itself.
+    pub reader: Option<ByteStream>,
+    /// FFmpeg input options, if the host should open the stream.
+    pub input: Vec<String>,
+    /// Watches `reader` for scrambling and collects guide data. Set `on_event` on it before reading.
+    pub guard: Option<GuardHandle>,
+    /// An `input` stream was inspected on opening and found clear.
+    pub verified: bool,
+    /// Looks again at an `input` stream that can change while it plays.
+    pub recheck: Option<Recheck>,
+}
+
+impl Stream {
+    /// A stream of raw MPEG-TS, not yet guarded.
+    pub fn from_reader(reader: ByteStream) -> Self {
+        Stream { reader: Some(reader), ..Default::default() }
+    }
+    /// A stream for FFmpeg to open.
+    pub fn from_input(input: Vec<String>) -> Self {
+        Stream { input, ..Default::default() }
+    }
+    /// Releases what the stream holds (dropping it does the same).
+    pub fn close(self) {}
+}
+
+impl std::fmt::Debug for Stream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Stream")
+            .field("reader", &self.reader.is_some())
+            .field("input", &self.input)
+            .field("guard", &self.guard.is_some())
+            .field("verified", &self.verified)
+            .field("recheck", &self.recheck.is_some())
+            .finish()
+    }
+}
+
+/// Wraps raw MPEG-TS so an encrypted stream is stopped.
+pub fn guarded(reader: ByteStream) -> Stream {
+    let (g, h) = Guard::new(reader);
+    Stream { reader: Some(Box::pin(g)), guard: Some(h), ..Default::default() }
+}
+
+/// Describes a configured source.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Info {
+    /// The driver's id.
+    pub driver: String,
+    /// The source's name.
+    pub name: String,
+    /// How many channels it can stream at once; 0 = no known limit.
+    pub max_streams: i64,
+    /// Model, address: shown in Settings.
+    pub detail: String,
+    /// An XMLTV address the source offers.
+    pub guide_url: String,
+}
+
+/// How far a scan has got.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Progress {
+    /// 0 to 100.
+    pub percent: i64,
+    /// Channels found so far.
+    pub found: i64,
+    /// What it is doing.
+    #[serde(skip_serializing_if = "String::is_empty", default)]
+    pub message: String,
+}
+
+/// Tunes a scan.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ScanOptions {
+    /// Antenna | Cable: for tuners that ask.
+    pub source: String,
+}
+
+/// Where a scan reports its progress.
+pub type ProgressFn<'a> = &'a (dyn Fn(Progress) + Send + Sync);
+
+/// One configured tuner. Cancelling a call is dropping its future.
+#[async_trait]
+pub trait Source: Send + Sync {
+    /// What this source is.
+    fn info(&self) -> Info;
+    /// What the source knows now, without tuning anything.
+    async fn channels(&self) -> Result<Vec<Channel>>;
+    /// Looks for channels. It may take minutes.
+    async fn scan(&self, opts: ScanOptions, progress: ProgressFn<'_>) -> Result<Vec<Channel>>;
+    /// Starts a channel. [`Error::Busy`] when no tuner is free, [`Error::Encrypted`] when the channel is
+    /// encrypted.
+    async fn open(&self, ch: &Channel) -> Result<Stream>;
+    /// Releases what the source holds.
+    async fn close(&self) -> Result<()> {
+        Ok(())
+    }
+    /// What the source needs for fetching its guide (header name, value).
+    fn guide_headers(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+    /// Says whether this source would use an address for a channel.
+    async fn check_locator(&self, _locator: &str) -> Result<()> {
+        Err(Error::msg("this kind of tuner takes no addresses from anywhere else"))
+    }
+}
+
+/// What a driver gets from its host.
+#[derive(Clone)]
+pub struct Env {
+    /// For short requests.
+    pub http: reqwest::Client,
+    /// For long-lived streams: it must have no overall timeout.
+    pub stream: reqwest::Client,
+    /// How to run FFmpeg and other programs.
+    pub programs: Arc<dyn Programs>,
+    /// This stream's playlist came from elsewhere, so nothing it names may lead back to this machine.
+    pub refuse_here: bool,
+    /// The owner has allowed the custom command driver.
+    pub allow_commands: bool,
+}
+
+impl Default for Env {
+    fn default() -> Self {
+        Env {
+            http: reqwest::Client::builder().timeout(Duration::from_secs(20)).build().unwrap_or_default(),
+            stream: reqwest::Client::new(),
+            programs: Arc::new(SystemPrograms::default()),
+            refuse_here: false,
+            allow_commands: false,
+        }
+    }
+}
+
+impl Env {
+    /// The FFmpeg to use, if any.
+    pub fn ffmpeg(&self) -> Option<&str> {
+        self.programs.ffmpeg()
+    }
+}
+
+/// One tuner's settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Config {
+    /// The tuner's name.
+    pub name: String,
+    /// Driver-specific options.
+    pub options: HashMap<String, String>,
+}
+
+impl Config {
+    /// An option's value, or "" when it isn't set.
+    pub fn opt(&self, key: &str) -> &str {
+        self.options.get(key).map(String::as_str).unwrap_or("")
+    }
+}
+
+/// Describes one setting of a driver; forms are drawn from these.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Field {
+    /// The option's key.
+    pub key: String,
+    /// What a person reads.
+    pub label: String,
+    /// text | url | path | password | select | number | textarea | toggle
+    pub kind: String,
+    /// A sentence of help.
+    #[serde(skip_serializing_if = "String::is_empty", default)]
+    pub help: String,
+    /// What it is when left empty.
+    #[serde(skip_serializing_if = "String::is_empty", default)]
+    pub default: String,
+    /// Must be filled in.
+    #[serde(skip_serializing_if = "is_false", default)]
+    pub required: bool,
+    /// The choices, for a select.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub options: Vec<String>,
+}
+
+impl Field {
+    /// A field with the three things every field has.
+    pub fn new(key: &str, label: &str, kind: &str) -> Self {
+        Field { key: key.into(), label: label.into(), kind: kind.into(), ..Default::default() }
+    }
+    /// Sets the help text.
+    pub fn help(mut self, h: &str) -> Self {
+        self.help = h.into();
+        self
+    }
+    /// Sets the default.
+    pub fn default_value(mut self, d: &str) -> Self {
+        self.default = d.into();
+        self
+    }
+    /// Marks it required.
+    pub fn required(mut self) -> Self {
+        self.required = true;
+        self
+    }
+    /// Sets the choices.
+    pub fn options(mut self, o: &[&str]) -> Self {
+        self.options = o.iter().map(|s| s.to_string()).collect();
+        self
+    }
+}
+
+/// Builds a source from its settings.
+pub type Build = fn(Config, Env) -> Result<Box<dyn Source>>;
+
+/// Describes one kind of tuner.
+#[derive(Clone, Serialize)]
+pub struct Driver {
+    /// The id, as in settings.
+    pub id: String,
+    /// What a person calls it.
+    pub name: String,
+    /// What it is.
+    pub description: String,
+    /// How well this has been tested: "tested", "mock" (against mock servers, no real device) or
+    /// "untested".
+    pub status: String,
+    /// Platforms it can run on, as Go's GOOS names them (darwin, linux, windows); empty = all.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub platforms: Vec<String>,
+    /// Its settings.
+    pub fields: Vec<Field>,
+    /// `scan` does more than list what is known.
+    pub scans: bool,
+    /// Planned drivers are listed so people can see they are known about.
+    #[serde(skip_serializing_if = "is_false")]
+    pub planned: bool,
+    /// Worked out for this machine.
+    pub available: bool,
+    /// Why not, or a note.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub note: String,
+    #[serde(skip)]
+    pub(crate) build: Option<Build>,
+}
+
+impl Driver {
+    /// A driver that can be built.
+    pub fn new(id: &str, name: &str, status: &str, description: &str, fields: Vec<Field>, build: Build) -> Self {
+        Driver {
+            id: id.into(),
+            name: name.into(),
+            description: description.into(),
+            status: status.into(),
+            platforms: Vec::new(),
+            fields,
+            scans: false,
+            planned: false,
+            available: false,
+            note: String::new(),
+            build: Some(build),
+        }
+    }
+    /// Limits it to platforms (GOOS names).
+    pub fn on(mut self, platforms: &[&str]) -> Self {
+        self.platforms = platforms.iter().map(|s| s.to_string()).collect();
+        self
+    }
+    /// Says `scan` does more than list.
+    pub fn scanning(mut self) -> Self {
+        self.scans = true;
+        self
+    }
+}
+
+impl std::fmt::Debug for Driver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Driver({})", self.id)
+    }
+}
+
+/// The platform's name the way Go's GOOS spells it (what drivers list in `platforms`).
+pub fn goos() -> &'static str {
+    match std::env::consts::OS {
+        "macos" => "darwin",
+        o => o,
+    }
+}
+
+/// Turns GOOS values into the names people know.
+pub fn platform_names(goos: &[String]) -> Vec<String> {
+    goos.iter()
+        .map(|g| match g.as_str() {
+            "darwin" => "macOS".to_string(),
+            "linux" => "Linux".to_string(),
+            "windows" => "Windows".to_string(),
+            "freebsd" => "FreeBSD".to_string(),
+            o => o.to_string(),
+        })
+        .collect()
+}
+
+/// Every driver, in the order they are registered (the file order of the Go code, so lists look the same).
+fn registry() -> Vec<Driver> {
+    let mut v = Vec::new();
+    v.extend(crate::backend::drivers());
+    v.extend(crate::capture::drivers());
+    v.extend(crate::command::drivers());
+    v.extend(crate::demo::drivers());
+    v.extend(crate::dvb::drivers());
+    v.extend(crate::iptv::drivers());
+    v.extend(crate::network::drivers());
+    v.extend(crate::satip::drivers());
+    v.extend(crate::v4l2::drivers());
+    v.extend(crate::xtream::drivers());
+    v
+}
+
+fn rank(d: &Driver) -> i32 {
+    if d.planned {
+        2
+    } else if !d.available {
+        1
+    } else {
+        0
+    }
+}
+
+/// Lists every kind of tuner, marked for what works on this machine.
+pub fn drivers(env: &Env) -> Vec<Driver> {
+    let mut out = registry();
+    for d in &mut out {
+        d.available = !d.planned && (d.platforms.is_empty() || d.platforms.iter().any(|p| p == goos()));
+        if d.id == "command" && !env.allow_commands {
+            d.available = false;
+            d.note = "Runs a program on the server, so it is off until the server is started with WMS_TUNER_COMMANDS=1.".into();
+        }
+        if !d.available && d.note.is_empty() {
+            d.note = format!("Needs {}.", platform_names(&d.platforms).join(" or "));
+        }
+    }
+    out.sort_by_key(rank); // stable
+    out
+}
+
+/// Makes a source from its settings. Required settings are checked here.
+pub fn new_source(driver: &str, mut cfg: Config, env: Env) -> Result<Box<dyn Source>> {
+    for d in drivers(&env) {
+        if d.id != driver {
+            continue;
+        }
+        if !d.available {
+            return Err(Error::msg(format!("{} is not available here: {}", d.name, d.note)));
+        }
+        for f in &d.fields {
+            if f.required && cfg.opt(&f.key).trim().is_empty() {
+                return Err(Error::msg(format!("{}: fill in {}", d.name, f.label)));
+            }
+            if cfg.opt(&f.key).is_empty() && !f.default.is_empty() {
+                cfg.options.insert(f.key.clone(), f.default.clone());
+            }
+        }
+        if cfg.name.len() > 200 {
+            return Err(Error::msg("the name is too long"));
+        }
+        let build = d.build.ok_or_else(|| Error::msg("unknown kind of tuner"))?;
+        return Ok(Box::new(Checked(build(cfg, env)?)));
+    }
+    Err(Error::msg("unknown kind of tuner"))
+}
+
+/// The one way a driver reaches the host, so the rule about encrypted channels holds for every driver,
+/// custom commands included: a channel known to be protected is never opened, and raw MPEG-TS always
+/// passes the guard.
+pub struct Checked(pub Box<dyn Source>);
+
+/// Wraps any source the same way [`new_source`] does.
+pub fn checked(s: Box<dyn Source>) -> Box<dyn Source> {
+    Box::new(Checked(s))
+}
+
+#[async_trait]
+impl Source for Checked {
+    fn info(&self) -> Info {
+        self.0.info()
+    }
+    async fn channels(&self) -> Result<Vec<Channel>> {
+        self.0.channels().await
+    }
+    async fn scan(&self, opts: ScanOptions, progress: ProgressFn<'_>) -> Result<Vec<Channel>> {
+        self.0.scan(opts, progress).await
+    }
+    async fn open(&self, ch: &Channel) -> Result<Stream> {
+        if !ch.encrypted.is_empty() {
+            return Err(Error::Encrypted(EncryptedError { channel: ch.name.clone(), why: ch.encrypted.clone() }));
+        }
+        let mut st = self.0.open(ch).await?;
+        if st.guard.is_none()
+            && let Some(r) = st.reader.take()
+        {
+            st = guarded(r);
+        }
+        Ok(st)
+    }
+    async fn close(&self) -> Result<()> {
+        self.0.close().await
+    }
+    fn guide_headers(&self) -> Vec<(String, String)> {
+        self.0.guide_headers()
+    }
+    async fn check_locator(&self, locator: &str) -> Result<()> {
+        self.0.check_locator(locator).await
+    }
+}
+
+/// Settings a driver treats as passwords, never sent back to a browser.
+pub fn secret_fields(driver: &str) -> Vec<String> {
+    registry().into_iter().filter(|d| d.id == driver).flat_map(|d| d.fields).filter(|f| f.kind == "password").map(|f| f.key).collect()
+}
+
+/// A tuner discovered on this network or machine, ready to add.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Found {
+    /// The driver to add it with.
+    pub driver: String,
+    /// What it calls itself.
+    pub name: String,
+    /// Model, address.
+    #[serde(skip_serializing_if = "String::is_empty", default)]
+    pub detail: String,
+    /// The options to add it with.
+    pub options: HashMap<String, String>,
+}
+
+/// A finder of tuners: takes the host's environment, says what it found.
+pub type Finder = fn(Env) -> Pin<Box<dyn Future<Output = Vec<Found>> + Send>>;
+
+/// Looks for tuners: on the local network and among this machine's devices. Everything is asked
+/// together; it takes a couple of seconds.
+pub async fn discover(env: &Env) -> Vec<Found> {
+    discover_with(
+        env,
+        vec![
+            |e| Box::pin(crate::network::discover(e)),
+            |e| Box::pin(crate::satip::discover(e)),
+            |e| Box::pin(crate::dvb::discover(e)),
+            |e| Box::pin(crate::v4l2::discover(e)),
+            |e| Box::pin(crate::capture::discover(e)),
+        ],
+    )
+    .await
+}
+
+/// The part of [`discover`] that only needs a network.
+pub async fn discover_network(env: &Env) -> Vec<Found> {
+    discover_with(env, vec![|e| Box::pin(crate::network::discover(e)), |e| Box::pin(crate::satip::discover(e))]).await
+}
+
+/// The part of [`discover`] that looks at this machine's own devices.
+pub async fn discover_here(env: &Env) -> Vec<Found> {
+    discover_with(
+        env,
+        vec![|e| Box::pin(crate::dvb::discover(e)), |e| Box::pin(crate::v4l2::discover(e)), |e| Box::pin(crate::capture::discover(e))],
+    )
+    .await
+}
+
+/// Runs finders together and gathers what they found, in the order given. What answers on the network
+/// isn't to be trusted to parse cleanly: a finder that panics is logged and found nothing.
+pub async fn discover_with(env: &Env, finders: Vec<Finder>) -> Vec<Found> {
+    let tasks: Vec<_> = finders.into_iter().map(|f| tokio::spawn(f(env.clone()))).collect();
+    let mut out = Vec::new();
+    for t in tasks {
+        match t.await {
+            Ok(r) => out.extend(r),
+            Err(e) => tracing::error!(panic = %e, "tuner discovery crashed"),
+        }
+    }
+    out
+}
+
+/// For drivers whose channel list simply is what they know.
+pub async fn no_scan(s: &dyn Source, progress: ProgressFn<'_>) -> Result<Vec<Channel>> {
+    let ch = s.channels().await;
+    if let Ok(c) = &ch {
+        progress(Progress { percent: 100, found: c.len() as i64, message: String::new() });
+    } else {
+        progress(Progress { percent: 100, found: 0, message: String::new() });
+    }
+    ch
+}
