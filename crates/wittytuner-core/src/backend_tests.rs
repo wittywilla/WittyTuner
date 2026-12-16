@@ -1,0 +1,139 @@
+use std::collections::HashMap;
+
+use futures_util::StreamExt;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpListener;
+
+use super::testhttp::{Resp, serve, ts_packet};
+use crate::tuner::{Config, Env, new_source};
+
+fn opts(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+    pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+}
+
+#[tokio::test]
+async fn http_backend() {
+    let addr = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let a2 = addr.clone();
+    let srv = serve(move |r| {
+        let auth = r.headers.get("authorization").cloned();
+        match r.path() {
+            "/playlist/channels.m3u" => {
+                // me:pw
+                if auth.as_deref() != Some("Basic bWU6cHc=") {
+                    return Resp::status(401);
+                }
+                let host = a2.lock().unwrap().clone();
+                Resp::text(format!(
+                    "#EXTM3U\n#EXTINF:-1 tvg-id=\"a\",A\nhttp://user:pass@{host}/stream/1\n#EXTINF:-1,Elsewhere\nhttp://203.0.113.9/x\n"
+                ))
+            }
+            "/stream/1" => {
+                if auth.is_none() {
+                    return Resp::status(401);
+                }
+                Resp::bytes(ts_packet(0x100, false).repeat(50))
+            }
+            _ => Resp::status(404),
+        }
+    })
+    .await;
+    *addr.lock().unwrap() = srv.addr.to_string();
+    let cfg = |pw: &str| Config {
+        name: String::new(),
+        options: opts(&[("protocol", "http-m3u"), ("address", &srv.url()), ("username", "me"), ("password", pw)]),
+    };
+    let s = new_source("backend", cfg("pw"), Env::default()).unwrap();
+    assert!(s.info().guide_url.ends_with("/xmltv/channels"), "{}", s.info().guide_url);
+    let ch = s.channels().await.unwrap();
+    assert_eq!(ch.len(), 1, "{ch:?}");
+    assert_eq!(ch[0].epg_id, "a");
+    assert!(!ch[0].locator.contains("pass"), "passwords must not be kept in addresses: {}", ch[0].locator);
+    let mut st = s.open(&ch[0]).await.unwrap();
+    let mut total = 0;
+    let rd = st.reader.as_mut().expect("raw MPEG-TS");
+    while let Some(b) = rd.next().await {
+        total += b.unwrap().len();
+    }
+    assert_eq!(total, 50 * 188);
+    st.close();
+    let bad = new_source("backend", cfg("wrong"), Env::default()).unwrap();
+    let e = bad.channels().await.unwrap_err().to_string();
+    assert!(e.contains("password"), "{e}");
+}
+
+#[tokio::test]
+async fn backend_settings_and_locators() {
+    for (o, why) in [
+        (opts(&[("protocol", "http-m3u"), ("address", "")]), "address"),
+        (opts(&[("protocol", "http-m3u"), ("address", "ftp://x")]), "not a device address"),
+        (opts(&[("protocol", "http-m3u"), ("address", "http://h"), ("playlistPath", "list.m3u")]), "starts with /"),
+        (opts(&[("protocol", "svdrp"), ("address", "a/b")]), "host name or address"),
+    ] {
+        let e = new_source("backend", Config { name: String::new(), options: o }, Env::default()).err().expect(why).to_string();
+        assert!(e.contains(why), "{e} should say {why}");
+    }
+    let s = new_source(
+        "backend",
+        Config { name: "B".into(), options: opts(&[("protocol", "http-m3u"), ("address", "10.0.0.5:8000"), ("streams", "3")]) },
+        Env::default(),
+    )
+    .unwrap();
+    assert_eq!(s.info().max_streams, 3);
+    assert_eq!(s.info().detail, "http://10.0.0.5:8000");
+    assert!(s.check_locator("http://10.0.0.5:9999/x").await.is_ok());
+    assert!(s.check_locator("http://10.0.0.6/x").await.is_err());
+    assert!(s.check_locator("file:///etc/passwd").await.is_err());
+}
+
+#[tokio::test]
+async fn svdrp_backend() {
+    let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = ln.local_addr().unwrap().port().to_string();
+    tokio::spawn(async move {
+        let (mut c, _) = ln.accept().await.unwrap();
+        c.write_all(b"220 host SVDRP VideoDiskRecorder 2.6.0; ready\r\n").await.unwrap();
+        let mut buf = [0u8; 64];
+        let _ = c.read(&mut buf).await;
+        c.write_all(b"250-1 News;Pack:11362:hC23M2S1:S19.2E:22000:255:256:0:0:10301:1:1019:0\r\n").await.unwrap();
+        c.write_all(b"250-2 Locked;Pack:11362:hC23M2S1:S19.2E:22000:255:256:0:1702:10302:1:1019:0\r\n").await.unwrap();
+        c.write_all(b"250 3 Radio,R;Pack:11362:hC23M2S1:S19.2E:22000:0:256:0:0:10303:1:1019:0\r\n").await.unwrap();
+        // The client says goodbye.
+        let mut r = BufReader::new(c);
+        let mut l = String::new();
+        let _ = r.read_line(&mut l).await;
+    });
+    let s = new_source(
+        "backend",
+        Config { name: String::new(), options: opts(&[("protocol", "svdrp"), ("address", "127.0.0.1"), ("svdrpPort", &port)]) },
+        Env::default(),
+    )
+    .unwrap();
+    let ch = s.channels().await.unwrap();
+    assert_eq!(ch.len(), 3, "{ch:?}");
+    assert_eq!(ch[0].name, "News");
+    assert_eq!(ch[0].group, "Pack");
+    assert_eq!(ch[0].id, "S19.2E-1-1019-10301");
+    assert!(ch[0].locator.ends_with(":3000/TS/S19.2E-1-1019-10301"), "{}", ch[0].locator);
+    assert!(!ch[1].encrypted.is_empty(), "a CA system must mark the channel");
+    assert!(ch[2].radio && ch[2].name == "Radio", "{:?}", ch[2]);
+    assert!(ch[0].checked);
+}
+
+#[tokio::test]
+async fn svdrp_that_is_not_svdrp() {
+    let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = ln.local_addr().unwrap().port().to_string();
+    tokio::spawn(async move {
+        let (mut c, _) = ln.accept().await.unwrap();
+        c.write_all(b"HTTP/1.1 400 no\r\n\r\n").await.unwrap();
+    });
+    let s = new_source(
+        "backend",
+        Config { name: String::new(), options: opts(&[("protocol", "svdrp"), ("address", "127.0.0.1"), ("svdrpPort", &port)]) },
+        Env::default(),
+    )
+    .unwrap();
+    let e = s.channels().await.unwrap_err().to_string();
+    assert!(e.contains("does not answer like an SVDRP server"), "{e}");
+}
