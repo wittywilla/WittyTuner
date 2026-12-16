@@ -18,6 +18,9 @@ use crate::error::{EncryptedError, Error, Result};
 use crate::mpegts::{Guard, GuardHandle};
 use crate::programs::{Programs, SystemPrograms};
 
+/// HTTP headers as (name, value) pairs, in the order they are sent.
+pub type Headers = Vec<(String, String)>;
+
 /// A stream of raw bytes (MPEG-TS), handed on without copying.
 pub type ByteStream = Pin<Box<dyn FStream<Item = std::io::Result<Bytes>> + Send>>;
 
@@ -222,7 +225,7 @@ pub trait Source: Send + Sync {
         Ok(())
     }
     /// What the source needs for fetching its guide (header name, value).
-    fn guide_headers(&self) -> Vec<(String, String)> {
+    fn guide_headers(&self) -> Headers {
         Vec::new()
     }
     /// Says whether this source would use an address for a channel.
@@ -526,7 +529,7 @@ impl Source for Checked {
     async fn close(&self) -> Result<()> {
         self.0.close().await
     }
-    fn guide_headers(&self) -> Vec<(String, String)> {
+    fn guide_headers(&self) -> Headers {
         self.0.guide_headers()
     }
     async fn check_locator(&self, locator: &str) -> Result<()> {
