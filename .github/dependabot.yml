@@ -3,14 +3,17 @@
 version: 2
 updates:
   - package-ecosystem: github-actions
+    target-branch: testing
     directory: /
     schedule:
       interval: weekly
   - package-ecosystem: gomod
+    target-branch: testing
     directory: /
     schedule:
       interval: weekly
   - package-ecosystem: npm
+    target-branch: testing
     directory: /
     schedule:
       interval: weekly
