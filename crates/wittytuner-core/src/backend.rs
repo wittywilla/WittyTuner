@@ -15,10 +15,13 @@ use url::Url;
 
 use crate::error::EncryptedError;
 use crate::error::{Error, Result};
-use crate::iptv::{MAX_PLAYLIST, basic_auth, first_non_empty, open_http_stream, parse_m3u};
+use crate::iptv::{basic_auth, first_non_empty, open_http_stream, parse_m3u};
 use crate::network::device_base;
-use crate::noaddress::without_address;
+use crate::noaddress::reqwest_error;
 use crate::tuner::{Channel, Config, Driver, Env, Field, Headers, Info, ProgressFn, ScanOptions, Source, Stream, no_scan};
+
+/// The most of a playlist that is read: far more than any real one.
+const MAX_PLAYLIST: usize = 64 << 20;
 
 /// The drivers this module registers: `backend`.
 pub fn drivers() -> Vec<Driver> {
@@ -154,7 +157,7 @@ impl Source for Backend {
             req = req.header(k, v);
         }
         let res =
-            req.send().await.map_err(|e| Error::msg(format!("the backend could not be reached: {}", without_address(&Error::from(e)))))?;
+            req.send().await.map_err(|e| Error::msg(format!("the backend could not be reached: {}", reqwest_error(&e))))?;
         let status = res.status();
         if status.as_u16() == 401 || status.as_u16() == 403 {
             return Err(Error::msg("the backend refused the user name and password"));
@@ -163,7 +166,7 @@ impl Source for Backend {
             return Err(Error::msg(format!("the backend answered {status}")));
         }
         let body = read_limited(res, MAX_PLAYLIST).await?;
-        let m = parse_m3u(&body)?;
+        let m = parse_m3u(&body[..])?;
         let base = Url::parse(&self.base).ok();
         let base_host = base.as_ref().map(hostname).unwrap_or_default();
         let mut out = Vec::with_capacity(m.entries.len());
@@ -216,7 +219,7 @@ impl Source for Backend {
 async fn read_limited(mut res: reqwest::Response, limit: usize) -> Result<Vec<u8>> {
     let mut body = Vec::new();
     while let Some(chunk) =
-        res.chunk().await.map_err(|e| Error::msg(format!("the backend could not be reached: {}", without_address(&Error::from(e)))))?
+        res.chunk().await.map_err(|e| Error::msg(format!("the backend could not be reached: {}", reqwest_error(&e))))?
     {
         let room = limit - body.len();
         if chunk.len() >= room {

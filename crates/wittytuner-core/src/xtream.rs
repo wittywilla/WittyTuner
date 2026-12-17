@@ -17,9 +17,9 @@ use url::Url;
 
 use crate::catchup::{MAX_CATCHUP_DAYS, XC};
 use crate::error::{EncryptedError, Error, Result};
-use crate::helperenv::local_playlist;
-use crate::iptv::{MAX_ENTRIES, check_stream_url, first_non_empty, no_way_home, open_address};
-use crate::noaddress::without_address;
+use crate::helperenv::{check_reach, local_playlist};
+use crate::iptv::{MAX_ENTRIES, check_stream_url, first_non_empty, open_address};
+use crate::noaddress::reqwest_error;
 use crate::tuner::{Channel, Config, Driver, Env, Field, Info, ProgressFn, ScanOptions, Source, Stream, no_scan, web_logo};
 
 /// The drivers this module registers: `xtream`.
@@ -130,22 +130,27 @@ impl Xtream {
         q
     }
 
-    /// For the panel's API: one on the internet doesn't get to send it home.
-    fn client(&self) -> reqwest::Client {
-        if self.local { self.env.http.clone() } else { no_way_home(&self.env.http) }
+    /// For the panel's API. The host builds the client (helperenv::helper_env_for("xtream", ..) gives one
+    /// that follows no redirect to this machine); a panel on the internet is also checked here before it
+    /// is asked, so it can't be a literal address of this machine.
+    fn client(&self) -> Result<reqwest::Client> {
+        if !self.local {
+            check_reach(false, &self.base)?;
+        }
+        Ok(self.env.http.clone())
     }
 
     /// Asks the panel one question. Its answer can hold the login, so nothing it says, and no address,
     /// goes into an error.
     async fn api(&self, action: &str) -> Result<reqwest::Response> {
         let url = format!("{}/player_api.php?{}", self.base, self.query(action));
-        let mut req = self.client().get(url);
+        let mut req = self.client()?.get(url);
         let ua = self.cfg.opt("userAgent");
         if !ua.is_empty() {
             req = req.header("User-Agent", ua);
         }
         let res =
-            req.send().await.map_err(|e| Error::msg(format!("the provider could not be reached: {}", without_address(&Error::from(e)))))?;
+            req.send().await.map_err(|e| Error::msg(format!("the provider could not be reached: {}", reqwest_error(&e))))?;
         let code = res.status().as_u16();
         if code == 401 || code == 403 {
             self.refused("refused");
@@ -357,7 +362,7 @@ async fn read_limited(mut res: reqwest::Response, limit: usize) -> Result<Vec<u8
                 body.extend_from_slice(&chunk);
             }
             Ok(None) => return Ok(body),
-            Err(e) => return Err(Error::msg(format!("the provider could not be reached: {}", without_address(&Error::from(e))))),
+            Err(e) => return Err(Error::msg(format!("the provider could not be reached: {}", reqwest_error(&e)))),
         }
     }
 }
