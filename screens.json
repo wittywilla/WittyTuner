@@ -5,7 +5,7 @@
   "theme": {
     "label": "Live TV & tuners",
     "tokens": {
-      "accent": "#2F7FD1"
+      "accent": "#2668B0"
     }
   },
   "sources": [
@@ -288,6 +288,17 @@
       "description": "Tuners and playlists, the ones found on the network to add with a press, the kinds that can be added by hand, and the guide sources. Administrators only.",
       "sections": [
         {
+          "id": "owner-only",
+          "component": "Notice",
+          "props": {
+            "text": "Tuners are set up by the server's owner.",
+            "tone": "info"
+          },
+          "when": {
+            "admin": false
+          }
+        },
+        {
           "id": "intro",
           "component": "Text",
           "props": {
@@ -302,7 +313,7 @@
           "component": "List",
           "props": {
             "empty": "message",
-            "emptyText": "No tuners yet. Add one below.",
+            "emptyText": "No tuners yet. Add one below, or pick one that was found.",
             "focusable": true,
             "title": "Tuners"
           },
@@ -318,7 +329,7 @@
           "component": "List",
           "props": {
             "empty": "message",
-            "emptyText": "None answered. Add one by hand below.",
+            "emptyText": "Nothing found on the network yet.",
             "focusable": true,
             "title": "Found on this network"
           },
@@ -334,7 +345,7 @@
           "component": "List",
           "props": {
             "empty": "message",
-            "emptyText": "Nothing can be added on this machine.",
+            "emptyText": "No tuner kinds can be used on this machine.",
             "focusable": true,
             "title": "Add a tuner"
           },
@@ -366,7 +377,7 @@
           "component": "List",
           "props": {
             "empty": "message",
-            "emptyText": "Every channel has a guide listing.",
+            "emptyText": "No channels wait for a guide match.",
             "focusable": true,
             "title": "Channels to match"
           },
@@ -401,11 +412,22 @@
       "description": "One tuner: how it is, what can be done to it, and its channels. Opened with ?item=<its id>&name=<its name>.",
       "sections": [
         {
+          "id": "owner-only",
+          "component": "Notice",
+          "props": {
+            "text": "Tuners are set up by the server's owner.",
+            "tone": "info"
+          },
+          "when": {
+            "admin": false
+          }
+        },
+        {
           "id": "tuner",
           "component": "List",
           "props": {
             "empty": "message",
-            "emptyText": "This tuner isn't there.",
+            "emptyText": "This tuner is gone.",
             "focusable": true,
             "title": ""
           },
@@ -422,7 +444,7 @@
           "component": "List",
           "props": {
             "empty": "message",
-            "emptyText": "No channels yet. Read the channel list or scan.",
+            "emptyText": "No channels yet. Scan or read the list again.",
             "focusable": true,
             "title": "Channels"
           },
@@ -444,6 +466,13 @@
       "scope": "wittytuner",
       "description": "The form that adds one kind of tuner. Opened with ?item=<kind>&name=<its name>.",
       "sections": [
+        {
+          "id": "intro",
+          "component": "Text",
+          "props": {
+            "text": "Choose a kind of tuner, then fill in what it asks for. It is checked before it is saved."
+          }
+        },
         {
           "id": "form",
           "component": "Form",
@@ -473,7 +502,7 @@
       "id": "wittytuner-encrypted",
       "kind": "custom",
       "title": "Encrypted channels",
-      "icon": "lock",
+      "icon": "info",
       "scope": "wittytuner",
       "description": "What encrypted channels are, why they can't be played here, and what can be done.",
       "sections": [
@@ -482,7 +511,7 @@
           "component": "List",
           "props": {
             "empty": "message",
-            "emptyText": "Nothing to show.",
+            "emptyText": "Nothing was checked on this machine yet.",
             "focusable": true,
             "title": ""
           },
@@ -501,6 +530,17 @@
       "description": "The setup step: add a tuner or playlist, or skip it.",
       "sections": [
         {
+          "id": "owner-only",
+          "component": "Notice",
+          "props": {
+            "text": "Tuners are set up by the server's owner.",
+            "tone": "info"
+          },
+          "when": {
+            "admin": false
+          }
+        },
+        {
           "id": "intro",
           "component": "Text",
           "props": {
@@ -515,7 +555,7 @@
           "component": "List",
           "props": {
             "empty": "message",
-            "emptyText": "None yet.",
+            "emptyText": "No tuners yet. Add one below, or pick one that was found.",
             "focusable": true,
             "title": "Your tuners"
           },
@@ -531,7 +571,7 @@
           "component": "List",
           "props": {
             "empty": "message",
-            "emptyText": "None answered.",
+            "emptyText": "Nothing found on the network yet.",
             "focusable": true,
             "title": "Found on this network"
           },
@@ -547,7 +587,7 @@
           "component": "List",
           "props": {
             "empty": "message",
-            "emptyText": "Nothing can be added on this machine.",
+            "emptyText": "No tuner kinds can be used on this machine.",
             "focusable": true,
             "title": "Add a tuner"
           },
