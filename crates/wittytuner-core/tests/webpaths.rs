@@ -22,7 +22,7 @@ fn declared(http: &[(String, Vec<String>)], method: &str, path: &str) -> bool {
                 let wild = h.starts_with('{');
                 // A part filled in by the page (${id}) needs a {name} there; a fixed part may be either, as
                 // /tuners/check sits beside /tuners/{id}.
-                !((*w == "{}" && !wild) || (*w != "{}" && !wild && w != h))
+                wild || (*w != "{}" && w == h)
             })
     })
 }
@@ -56,7 +56,10 @@ fn web_part_asks_only_for_declared_paths() {
                 .map(|h| {
                     (
                         h["path"].as_str().unwrap_or("").to_string(),
-                        h["methods"].as_array().map(|m| m.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default(),
+                        h["methods"]
+                            .as_array()
+                            .map(|m| m.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                            .unwrap_or_default(),
                     )
                 })
                 .collect()
@@ -68,7 +71,10 @@ fn web_part_asks_only_for_declared_paths() {
         eprintln!("no web/app next to the workspace: nothing to check");
         return;
     }
-    let call = Regex::new("api\\.(get|post|put|del|delete|patch)\\s*(?:<[^(]*?>)?\\(\\s*(?:T\\s*\\+\\s*['\"`]([^'\"`]*)['\"`]|`\\$\\{T\\}([^`]*)`)").unwrap();
+    let call = Regex::new(
+        "api\\.(get|post|put|del|delete|patch)\\s*(?:<[^(]*?>)?\\(\\s*(?:T\\s*\\+\\s*['\"`]([^'\"`]*)['\"`]|`\\$\\{T\\}([^`]*)`)",
+    )
+    .unwrap();
     let hole = Regex::new(r"\$\{[^}]*\}").unwrap();
     let mut calls = 0;
     let mut missing = Vec::new();

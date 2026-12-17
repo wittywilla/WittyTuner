@@ -67,7 +67,9 @@ fn parse_m3u_sample() {
 
 #[test]
 fn stream_url_rules() {
-    for u in ["http://a.test/x", "https://a.test/x", "rtsp://a.test/x", "udp://239.0.0.1:1234", "rtp://239.0.0.1:1234", "http://192.168.1.5/x"] {
+    for u in
+        ["http://a.test/x", "https://a.test/x", "rtsp://a.test/x", "udp://239.0.0.1:1234", "rtp://239.0.0.1:1234", "http://192.168.1.5/x"]
+    {
         assert!(check_stream_url(u, false).is_ok(), "{u}");
     }
     for u in [
@@ -109,7 +111,11 @@ http://a.test/three.ts
     assert_eq!(one.user_agent, "Player/2.0");
     assert_eq!(one.referrer, "https://site.test/");
     assert_eq!((one.language.as_str(), one.country.as_str(), one.guide_shift), ("English", "UK", 60));
-    assert!(m.entries[1].user_agent.is_empty() && m.entries[1].guide_shift == -150, "a channel's headers ran on to the next: {:?}", m.entries[1]);
+    assert!(
+        m.entries[1].user_agent.is_empty() && m.entries[1].guide_shift == -150,
+        "a channel's headers ran on to the next: {:?}",
+        m.entries[1]
+    );
     let two = &m.entries[2];
     assert_eq!((two.url.as_str(), two.user_agent.as_str(), two.referrer.as_str()), ("http://a.test/two.ts", "Box/1", "https://r.test/"));
     assert_eq!(m.entries[3].user_agent, "Json/1");
@@ -158,8 +164,13 @@ fn opening(raw: &str, local: bool, names: &HashMap<&str, &str>) -> Result<()> {
 // A playlist from elsewhere names this machine by a name as easily as by its address.
 #[test]
 fn playlist_from_elsewhere_cant_lead_home_by_name() {
-    let names: HashMap<&str, &str> =
-        [("sneaky.example", "127.0.0.1"), ("wide.example", "0.0.0.0"), ("meta.example", "169.254.169.254"), ("fine.example", "93.184.216.34")].into();
+    let names: HashMap<&str, &str> = [
+        ("sneaky.example", "127.0.0.1"),
+        ("wide.example", "0.0.0.0"),
+        ("meta.example", "169.254.169.254"),
+        ("fine.example", "93.184.216.34"),
+    ]
+    .into();
     for u in ["http://sneaky.example/x", "https://sneaky.example./x", "http://wide.example/x", "http://meta.example/x"] {
         assert!(opening(u, false, &names).is_err(), "{u} went through");
     }
@@ -257,7 +268,10 @@ fn basic_auth_header() {
 
 #[test]
 fn guide_shift_in_minutes() {
-    assert_eq!((guide_shift("+2"), guide_shift("-2.5"), guide_shift("5,5"), guide_shift("25"), guide_shift("x"), guide_shift("")), (120, -150, 330, 0, 0, 0));
+    assert_eq!(
+        (guide_shift("+2"), guide_shift("-2.5"), guide_shift("5,5"), guide_shift("25"), guide_shift("x"), guide_shift("")),
+        (120, -150, 330, 0, 0, 0)
+    );
 }
 
 proptest! {
@@ -305,10 +319,10 @@ proptest! {
             for bad in ["file:", "concat:", "subfile:", "data:", "pipe:", "crypto:"] {
                 prop_assert!(!low.starts_with(bad), "{raw:?}");
             }
-            if let Ok(u) = Url::parse(&raw) {
-                if let Some(ip) = host_ip(&u) {
-                    prop_assert!(!is_loopback(ip), "{raw:?}");
-                }
+            if let Ok(u) = Url::parse(&raw)
+                && let Some(ip) = host_ip(&u)
+            {
+                prop_assert!(!is_loopback(ip), "{raw:?}");
             }
         }
     }

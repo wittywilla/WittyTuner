@@ -11,7 +11,9 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures_util::StreamExt;
 use wittytuner_core::error::{Error, is_encrypted};
-use wittytuner_core::{ByteStream, Channel, Config, Env, Info, ProgressFn, ScanOptions, Source, Stream, checked, drivers, mpegts, new_source, secret_fields};
+use wittytuner_core::{
+    ByteStream, Channel, Config, Env, Info, ProgressFn, ScanOptions, Source, Stream, checked, drivers, mpegts, new_source, secret_fields,
+};
 
 /// A driver that forgot about the guard.
 struct Fake(Vec<u8>);
@@ -55,7 +57,8 @@ async fn every_driver_passes_the_guard() {
 #[test]
 #[ignore = "needs every driver merged (network, satip, dvb, v4l2, capture, command, demo, backend, xtream): run it once the forks are merged"]
 fn drivers_describe_themselves() {
-    let want = ["iptv", "stream", "network", "satip", "dvb", "v4l2", "dshow", "avfoundation", "bda", "backend", "command", "xtream", "demo"];
+    let want =
+        ["iptv", "stream", "network", "satip", "dvb", "v4l2", "dshow", "avfoundation", "bda", "backend", "command", "xtream", "demo"];
     let list = drivers(&Env::default());
     for d in &list {
         assert!(want.contains(&d.id.as_str()), "unexpected driver {}", d.id);

@@ -94,7 +94,11 @@ pub async fn serve(handler: impl Fn(&Req) -> Resp + Send + Sync + 'static) -> Se
                 let text = String::from_utf8_lossy(&buf).to_string();
                 let mut lines = text.split("\r\n");
                 let path = lines.next().unwrap_or("").split(' ').nth(1).unwrap_or("/").to_string();
-                let headers = lines.take_while(|l| !l.is_empty()).filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_string(), v.trim().to_string())).collect();
+                let headers = lines
+                    .take_while(|l| !l.is_empty())
+                    .filter_map(|l| l.split_once(':'))
+                    .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+                    .collect();
                 let r = handler(&Req { path, headers });
                 let mut head = format!("HTTP/1.1 {} X\r\nConnection: close\r\n", r.status);
                 for (k, v) in &r.headers {

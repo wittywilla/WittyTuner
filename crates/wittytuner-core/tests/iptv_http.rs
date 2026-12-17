@@ -85,13 +85,17 @@ async fn open_http_kinds() {
     let srv = serve(|r| match r.path.as_str() {
         "/clear.m3u8" => Resp::ok("#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nseg1.ts\n"),
         "/aes.m3u8" => Resp::ok("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n#EXTINF:4,\nseg1.ts\n"),
-        "/drm.m3u8" => Resp::ok("#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,KEYFORMAT=\"com.apple.streamingkeydelivery\",URI=\"skd://x\"\n#EXTINF:4,\nseg1.ts\n"),
+        "/drm.m3u8" => Resp::ok(
+            "#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,KEYFORMAT=\"com.apple.streamingkeydelivery\",URI=\"skd://x\"\n#EXTINF:4,\nseg1.ts\n",
+        ),
         "/none.m3u8" => Resp::ok("#EXTM3U\n#EXT-X-KEY:METHOD=NONE\n#EXTINF:4,\nseg1.ts\n"),
         "/master.m3u8" => Resp::ok("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\naes.m3u8\n"),
         "/live.ts" => Resp::ok(ts_packets(0x100, false, 200)),
         "/locked.ts" => Resp::ok(ts_packets(0x100, true, 2000)),
         "/dtcp" => Resp::ok(ts_packets(0x100, false, 50)).typed("application/x-dtcp1; CONTENTFORMAT=video/mpeg"),
-        "/drm.mpd" => Resp::ok(r#"<?xml version="1.0"?><MPD><Period><AdaptationSet><ContentProtection schemeIdUri="urn:x"/></AdaptationSet></Period></MPD>"#),
+        "/drm.mpd" => Resp::ok(
+            r#"<?xml version="1.0"?><MPD><Period><AdaptationSet><ContentProtection schemeIdUri="urn:x"/></AdaptationSet></Period></MPD>"#,
+        ),
         "/busy" => Resp::status(503),
         "/gone" => Resp::status(404),
         "/video.mp4" => Resp::ok("....ftypisom"),
@@ -157,7 +161,7 @@ async fn open_falls_back_to_alternatives() {
             return Resp::status(404);
         }
         *seen2.lock().unwrap() = (r.header("User-Agent"), r.header("Referer"));
-        let mut p = vec![0u8; 188];
+        let mut p = [0u8; 188];
         p[0] = 0x47;
         Resp::ok(p.repeat(10))
     })
@@ -184,7 +188,10 @@ async fn open_falls_back_to_alternatives() {
 
 #[tokio::test]
 async fn hls_with_every_variant_gone() {
-    let srv = serve(|r| if r.path == "/master.m3u8" { Resp::ok("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nvideo.m3u8\n") } else { Resp::status(404) }).await;
+    let srv = serve(|r| {
+        if r.path == "/master.m3u8" { Resp::ok("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nvideo.m3u8\n") } else { Resp::status(404) }
+    })
+    .await;
     let ch = Channel { name: "X".into(), locator: format!("{}/master.m3u8", srv.url()), ..Channel::default() };
     let err = open_http_stream_with(&Env::default(), &ch, "", &vec![], Duration::from_secs(20)).await.expect_err("gone");
     assert!(err.to_string().contains("isn't there"), "{err}");
@@ -228,9 +235,12 @@ async fn opening_a_stream_that_stalls_gives_up() {
     for (name, ct, first) in [("a playlist", "application/vnd.apple.mpegurl", "#EXTM3U\n"), ("nothing at all", "video/mp2t", "")] {
         let srv = serve(move |_| Resp::ok(first).typed(ct).hanging()).await;
         let ch = Channel { name: "Stalls".into(), locator: format!("{}/live.m3u8", srv.url()), ..Channel::default() };
-        let r = tokio::time::timeout(Duration::from_secs(5), open_http_stream_with(&Env::default(), &ch, "", &vec![], Duration::from_millis(300)))
-            .await
-            .unwrap_or_else(|_| panic!("{name}: still opening after 5 s"));
+        let r = tokio::time::timeout(
+            Duration::from_secs(5),
+            open_http_stream_with(&Env::default(), &ch, "", &vec![], Duration::from_millis(300)),
+        )
+        .await
+        .unwrap_or_else(|_| panic!("{name}: still opening after 5 s"));
         assert!(r.is_err(), "{name}: a stream that sent nothing was opened");
     }
 }
@@ -316,7 +326,9 @@ async fn recheck_is_light() {
     const VARIANTS: usize = 10;
     let asked: Arc<Vec<AtomicI64>> = Arc::new((0..VARIANTS).map(|_| AtomicI64::new(0)).collect());
     let a = asked.clone();
-    let master: String = std::iter::once("#EXTM3U\n".to_string()).chain((0..VARIANTS).map(|i| format!("#EXT-X-STREAM-INF:BANDWIDTH=1\nv{i}.m3u8\n"))).collect();
+    let master: String = std::iter::once("#EXTM3U\n".to_string())
+        .chain((0..VARIANTS).map(|i| format!("#EXT-X-STREAM-INF:BANDWIDTH=1\nv{i}.m3u8\n")))
+        .collect();
     let srv = serve(move |r| {
         if r.path == "/live.m3u8" {
             return Resp::ok(master.clone());
@@ -366,15 +378,18 @@ async fn redirects_cant_lead_home() {
     })
     .await;
     let home = wittytuner_core::helperenv::helper_env(true);
-    for p in ["/meta", "/scheme"] {
-        assert!(home.http.get(format!("{}{p}", srv.url())).send().await.is_err(), "followed {p}");
+    assert!(home.http.get(format!("{}/meta", srv.url())).send().await.is_err(), "followed /meta");
+    // reqwest leaves a redirect to a scheme it does not speak unfollowed (the 302 itself comes back),
+    // where Go errored: either way nothing is fetched from the file.
+    match home.http.get(format!("{}/scheme", srv.url())).send().await {
+        Err(_) => {}
+        Ok(r) => assert_eq!(r.status().as_u16(), 302, "followed /scheme"),
     }
     assert_eq!(home.http.get(format!("{}/start", srv.url())).send().await.unwrap().text().await.unwrap(), "fine");
     // A stream from elsewhere may not name this machine at all.
-    let mut env = Env::default();
-    env.refuse_here = true;
+    let env = Env { refuse_here: true, ..Env::default() };
     let ch = Channel { name: "X".into(), locator: format!("{}/ok", srv.url()), ..Channel::default() };
-    assert!(open_http_stream_with(&env, &ch, "", &vec![], Duration::from_secs(5)).await.is_err());
+    assert!(open_http_stream_with(&env, &ch, "", &Vec::new(), Duration::from_secs(5)).await.is_err());
 }
 
 #[allow(dead_code)]
