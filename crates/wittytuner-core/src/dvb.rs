@@ -290,6 +290,7 @@ pub struct Dvb {
 #[derive(Debug)]
 pub(crate) enum TuneError {
     /// The tuner found no signal.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     NoLock,
     /// Anything else.
     Other(Error),
