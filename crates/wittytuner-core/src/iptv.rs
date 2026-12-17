@@ -1076,11 +1076,12 @@ pub fn hls_recheck(env: Env, locator: &str, ua: &str, headers: &Headers) -> crat
             for i in 0..variants.len().min(HLS_VARIANTS_PER_CHECK) {
                 let Some(addr) = variant_url(&locator, &variants[(st.turn + i) % variants.len()]) else { continue };
                 // The master was checked on opening, and a new one may name somewhere new.
-                if env.refuse_here && Url::parse(&addr).map_or(true, |u| !same_host(&u, &locator)) {
-                    if let Err(e) = check_opening(&addr, false).await {
-                        failed = Some(e);
-                        continue;
-                    }
+                if env.refuse_here
+                    && Url::parse(&addr).map_or(true, |u| !same_host(&u, &locator))
+                    && let Err(e) = check_opening(&addr, false).await
+                {
+                    failed = Some(e);
+                    continue;
                 }
                 let (b, err) = read_playlist(&env, &addr, &ua, &headers).await;
                 let why = hls_protection(&b);
