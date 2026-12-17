@@ -641,9 +641,13 @@ pub struct ChannelView {
     /// The tuner it belongs to.
     #[serde(rename = "tunerId")]
     pub tuner_id: i64,
-    /// The channel's id within its source ([`Channel::id`]).
+    /// The channel's id as the server sees it: a whole number written as a string (`^[0-9]{1,18}$`), as
+    /// 0.9's integer source ids were. It is the host's `id` in decimal; the driver's own id is `key`.
     #[serde(rename = "sourceId")]
     pub source_id: String,
+    /// The channel's id within its driver's source ([`Channel::id`]); any text.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub key: String,
     /// What the viewer sees: the owner's choice, else the source's.
     pub number: String,
     /// What the viewer sees: the owner's choice, else the source's.
@@ -699,6 +703,11 @@ pub struct ChannelView {
     pub health_msg: String,
 }
 
+/// A host channel id as a `sourceId`: a whole number as a string, `^[0-9]{1,18}$` (negative ids count as 0, huge ones are capped at 18 digits).
+pub fn source_id_of(id: i64) -> String {
+    id.clamp(0, 999_999_999_999_999_999).to_string()
+}
+
 impl ChannelView {
     /// `encrypted`, `clear` or `unknown` for a source's channel: the source's own word if it gave one.
     pub fn security_of(ch: &Channel) -> &'static str {
@@ -716,7 +725,8 @@ impl ChannelView {
         ChannelView {
             id,
             tuner_id,
-            source_id: ch.id.clone(),
+            source_id: source_id_of(id),
+            key: ch.id.clone(),
             number: ch.number.clone(),
             name: ch.name.clone(),
             group: ch.group.clone(),
@@ -737,5 +747,24 @@ impl ChannelView {
             health: String::new(),
             health_msg: String::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn source_ids_are_whole_numbers() {
+        let ch = Channel { id: "tvg-abc".into(), logo: "ftp://x".into(), ..Channel::default() };
+        for id in [0, 1, 42, i64::MAX, -5] {
+            let v = ChannelView::from_channel(id, 3, true, &ch);
+            let ok = !v.source_id.is_empty() && v.source_id.len() <= 18 && v.source_id.bytes().all(|b| b.is_ascii_digit());
+            assert!(ok, "{}", v.source_id);
+            assert_eq!(v.key, "tvg-abc");
+            assert_eq!(v.logo_url, "");
+        }
+        assert_eq!(ChannelView::from_channel(7, 1, true, &ch).source_id, "7");
+        assert_eq!(web_logo(" https://x/y.png "), "https://x/y.png");
     }
 }
