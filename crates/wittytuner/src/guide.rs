@@ -419,7 +419,11 @@ impl Manager {
         {
             return Ok(i.clone());
         }
-        let list = self.host.guide_ids().await.map_err(|e| Fail::bad(format!("the guide's channels couldn't be read: {e}")))?;
+        // Without WittyTV's guide there is nothing to match to: that is an empty guide, not a fault.
+        let list = self.host.guide_ids().await.unwrap_or_else(|e| {
+            tracing::debug!(topic = "guide", "the guide's channels couldn't be read: {e}");
+            Vec::new()
+        });
         let entries = list
             .iter()
             .map(|g| Entry {

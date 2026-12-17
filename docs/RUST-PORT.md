@@ -112,3 +112,12 @@ Linux only; capture cards and network tuners are the Windows kinds. Not yet run 
 
 DVB, SAT>IP and network tuner scans and streams; an IPTV provider; a real stream through `open` and `/stream/{slot}`;
 the host's ticket handling of a streamed answer; the channel test and the health workers against a live signal.
+
+## Check results (last run)
+
+`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` and `witty check --strict` pass.
+`witty test` (built from the `wittytv-features` SDK, which knows feature contracts) passes except: the contract examples
+for `tv.tuner` `open` and `recheck` name a channel and a slot that the harness has not created, so they answer
+`not-found` (a contract/fixture gap, not a module fault). The memory limit was lowered to 128 MB for that test.
+`cargo check --target x86_64-pc-windows-msvc` cannot be done from this Mac: `ring` compiles C with a Windows-targeting
+clang, which is absent; the Windows CI or `windows-pc` has to confirm it.

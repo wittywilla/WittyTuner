@@ -62,7 +62,7 @@
       "run": "on-demand",
       "idleStop": "2m",
       "limits": {
-        "memory": "192MB",
+        "memory": "128MB",
         "cpu": 1,
         "processes": 8
       }
