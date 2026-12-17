@@ -293,7 +293,7 @@ fn channel_from_conf(system: &str, name: &str, kv: &HashMap<String, String>) -> 
 /// A DVB adapter.
 pub struct Dvb {
     cfg: Config,
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // only the Linux build tunes
+    #[allow(dead_code)] // kept with the adapter for the tuning helpers; nothing reads it yet
     env: Env,
     adapter: i64,
 }
@@ -455,7 +455,7 @@ mod linux {
     use bytes::BytesMut;
     use tokio::io::unix::AsyncFd;
 
-    use super::sys::{self, cmd, prop, sys as dsys, val};
+    use super::sys::{self, cmd, delivery as dsys, prop, val};
     use super::*;
 
     /// A frontend and demux held open while the dvr is read.
@@ -539,7 +539,7 @@ mod linux {
         sys::set_demux_buffer(&dmx, 8 << 20);
         sys::start_all_pids(&dmx).map_err(Error::from)?;
         let dvr = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(format!("{dir}/dvr0")).map_err(Error::from)?;
-        let held = Held { dvr: AsyncFd::new(dvr).map_err(Error::from)?, _fe: fe, _dmx: dmx };
+        let held = Held { dvr: sys::async_fd(dvr).map_err(Error::from)?, _fe: fe, _dmx: dmx };
         // Packets in reads of 174 at most, handed on without copying; nothing runs while the card is silent.
         let s = futures_util::stream::unfold((held, BytesMut::new()), |(held, mut buf)| async move {
             loop {
@@ -548,7 +548,7 @@ mod linux {
                     Err(e) => return Some((Err(e), (held, buf))),
                 };
                 buf.resize(188 * 174, 0);
-                match guard.try_io(|fd| (&*fd.get_ref()).read(&mut buf[..])) {
+                match guard.try_io(|fd| fd.get_ref().read(&mut buf[..])) {
                     Ok(Ok(0)) => return None,
                     Ok(Ok(n)) => {
                         buf.truncate(n);

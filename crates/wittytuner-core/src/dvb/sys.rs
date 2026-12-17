@@ -51,7 +51,7 @@ pub(super) mod cmd {
 }
 
 /// Delivery systems (fe_delivery_system).
-pub(super) mod sys {
+pub(super) mod delivery {
     pub const DVBC_ANNEX_A: u32 = 1;
     pub const DVBC_ANNEX_B: u32 = 2;
     pub const DVBT: u32 = 3;
@@ -183,4 +183,12 @@ mod tests {
         assert_eq!(size_of::<V4l2Frequency>(), 44);
         assert_eq!(size_of::<DtvProperty>(), 4 + 12 + 56 + 4 - if size_of::<usize>() == 4 { 4 } else { 0 });
     }
+}
+
+/// Hands the opened DVR device to tokio, to be woken when it has packets.
+#[cfg(target_os = "linux")]
+pub(super) fn async_fd(dvr: File) -> io::Result<tokio::io::unix::AsyncFd<File>> {
+    // SAFETY: the AsyncFd owns `dvr`, an open File, so its descriptor stays open and names the same
+    // device until the AsyncFd is dropped, and File::as_raw_fd always returns that descriptor.
+    Ok(unsafe { tokio::io::unix::AsyncFd::register(dvr) }?)
 }
