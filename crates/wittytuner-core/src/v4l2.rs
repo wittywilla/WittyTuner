@@ -79,7 +79,13 @@ impl V4l2 {
 #[async_trait]
 impl Source for V4l2 {
     fn info(&self) -> Info {
-        Info { driver: "v4l2".into(), name: self.cfg.name.clone(), max_streams: 1, detail: self.cfg.opt("device").into(), ..Default::default() }
+        Info {
+            driver: "v4l2".into(),
+            name: self.cfg.name.clone(),
+            max_streams: 1,
+            detail: self.cfg.opt("device").into(),
+            ..Default::default()
+        }
     }
 
     async fn channels(&self) -> Result<Vec<Channel>> {
@@ -100,7 +106,14 @@ impl Source for V4l2 {
                 continue;
             }
             let (name, f) = frequency_line(line)?;
-            out.push(Channel { id: format!("{f:.3}"), number: (out.len() + 1).to_string(), name, locator: format!("{f:.3}"), checked: true, ..Default::default() });
+            out.push(Channel {
+                id: format!("{f:.3}"),
+                number: (out.len() + 1).to_string(),
+                name,
+                locator: format!("{f:.3}"),
+                checked: true,
+                ..Default::default()
+            });
         }
         Ok(out)
     }
@@ -136,7 +149,9 @@ pub async fn discover(_env: Env) -> Vec<Found> {
     #[cfg(target_os = "linux")]
     {
         let mut dirs: Vec<_> = std::fs::read_dir("/sys/class/video4linux")
-            .map(|d| d.flatten().map(|e| e.path()).filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("video"))).collect())
+            .map(|d| {
+                d.flatten().map(|e| e.path()).filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("video"))).collect()
+            })
             .unwrap_or_default();
         dirs.sort();
         let mut out = Vec::new();

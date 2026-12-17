@@ -31,7 +31,10 @@ fn v4l2_device_names_are_checked() {
     let mk = |dev: &str, audio: &str| {
         crate::tuner::new_source(
             "v4l2",
-            Config { options: [("device".to_string(), dev.to_string()), ("audio".to_string(), audio.to_string())].into(), ..Default::default() },
+            Config {
+                options: [("device".to_string(), dev.to_string()), ("audio".to_string(), audio.to_string())].into(),
+                ..Default::default()
+            },
             Env::default(),
         )
     };

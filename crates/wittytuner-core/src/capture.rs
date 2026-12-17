@@ -128,7 +128,13 @@ impl Capture {
 #[async_trait]
 impl Source for Capture {
     fn info(&self) -> Info {
-        Info { driver: self.driver.clone(), name: self.cfg.name.clone(), max_streams: 1, detail: self.cfg.opt("video").into(), ..Default::default() }
+        Info {
+            driver: self.driver.clone(),
+            name: self.cfg.name.clone(),
+            max_streams: 1,
+            detail: self.cfg.opt("video").into(),
+            ..Default::default()
+        }
     }
 
     async fn channels(&self) -> Result<Vec<Channel>> {
@@ -170,7 +176,11 @@ pub fn parse_dshow_devices(out: &str) -> (Vec<String>, Vec<String>) {
             continue;
         }
         if let Some(m) = DSHOW_LINE.captures(line) {
-            if &m[2] == "video" { video.push(m[1].to_string()) } else { audio.push(m[1].to_string()) }
+            if &m[2] == "video" {
+                video.push(m[1].to_string())
+            } else {
+                audio.push(m[1].to_string())
+            }
             continue;
         }
         // Older FFmpeg lists names under headings.

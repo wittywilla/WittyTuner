@@ -138,7 +138,8 @@ pub(super) fn set_demux_buffer(dmx: &File, bytes: usize) {
 
 /// Sends the whole transport stream to the dvr device (DMX_SET_PES_FILTER, all PIDs).
 pub(super) fn start_all_pids(dmx: &File) -> io::Result<()> {
-    let mut f = DmxPesFilter { pid: ALL_PIDS, input: DMX_IN_FRONTEND, output: DMX_OUT_TS_TAP, pes_type: DMX_PES_OTHER, flags: DMX_IMMEDIATE_START };
+    let mut f =
+        DmxPesFilter { pid: ALL_PIDS, input: DMX_IN_FRONTEND, output: DMX_OUT_TS_TAP, pes_type: DMX_PES_OTHER, flags: DMX_IMMEDIATE_START };
     call(dmx, IOC_WRITE, b'o', 44, &mut f)
 }
 

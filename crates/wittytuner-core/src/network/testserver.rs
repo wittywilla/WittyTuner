@@ -20,6 +20,7 @@ use tokio::task::JoinHandle;
 
 /// A request, as far as the tests look at it.
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub(crate) struct Req {
     pub method: String,
     pub path: String,
@@ -94,7 +95,8 @@ impl TestServer {
                                 .query()
                                 .map(|q| url::form_urlencoded::parse(q.as_bytes()).map(|(k, v)| (k.into_owned(), v.into_owned())).collect())
                                 .unwrap_or_default();
-                            let headers = r.headers().iter().map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string())).collect();
+                            let headers =
+                                r.headers().iter().map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string())).collect();
                             let req = Req { method: r.method().to_string(), path: r.uri().path().to_string(), query, headers };
                             let resp = handler(req);
                             let body: UnsyncBoxBody<Bytes, std::io::Error> = match resp.body {

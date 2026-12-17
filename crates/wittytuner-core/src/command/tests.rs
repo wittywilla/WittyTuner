@@ -12,7 +12,7 @@ use crate::tuner::{drivers as all_drivers, new_source};
 
 /// A file of 3000 packets of PID 0x100, clear or scrambled, as the Go test's own binary printed them.
 fn packets_file(dir: &std::path::Path, scrambled: bool) -> String {
-    let mut pkt = vec![0x47u8; 188];
+    let mut pkt = [0x47u8; 188];
     (pkt[1], pkt[2], pkt[3]) = (0x01, 0x00, if scrambled { 0x90 } else { 0x10 });
     let path = dir.join(if scrambled { "scrambled.ts" } else { "clear.ts" });
     std::fs::write(&path, pkt.repeat(3000)).unwrap();
@@ -30,7 +30,8 @@ fn split_command_cases() {
 
 #[tokio::test]
 async fn custom_command_is_off_by_default() {
-    let opts = [("command".to_string(), "prog --tuner={number}".to_string()), ("channels".to_string(), "5, News, news\n7, Other".to_string())];
+    let opts =
+        [("command".to_string(), "prog --tuner={number}".to_string()), ("channels".to_string(), "5, News, news\n7, Other".to_string())];
     let cfg = || Config { options: opts.clone().into(), ..Default::default() };
     assert!(new_source("command", cfg(), Env::default()).is_err(), "custom commands must be off by default");
     for d in all_drivers(&Env::default()) {

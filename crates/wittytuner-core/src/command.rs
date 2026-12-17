@@ -117,7 +117,12 @@ impl Source for Command {
     async fn channels(&self) -> Result<Vec<Channel>> {
         let text = self.cfg.opt("channels").trim();
         if text.is_empty() {
-            return Ok(vec![Channel { id: "1".into(), number: "1".into(), name: first_non_empty(&[&self.cfg.name, "Custom"]).into(), ..Default::default() }]);
+            return Ok(vec![Channel {
+                id: "1".into(),
+                number: "1".into(),
+                name: first_non_empty(&[&self.cfg.name, "Custom"]).into(),
+                ..Default::default()
+            }]);
         }
         let mut out = Vec::new();
         for line in text.split('\n') {

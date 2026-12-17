@@ -16,7 +16,9 @@ use crate::error::{EncryptedError, Error, Result};
 use crate::mpegts::ProgramFilter;
 use crate::network::first_non_empty;
 use crate::scanmux::scan_mux;
-use crate::tuner::{ByteStream, Channel, Config, Driver, Env, Field, Found, Info, Progress, ProgressFn, ScanOptions, Source, Stream, guarded};
+use crate::tuner::{
+    ByteStream, Channel, Config, Driver, Env, Field, Found, Info, Progress, ProgressFn, ScanOptions, Source, Stream, guarded,
+};
 
 #[cfg(target_os = "linux")]
 pub(crate) mod sys;
@@ -103,7 +105,17 @@ pub fn parse_locator(s: &str) -> Result<(Tuning, i64)> {
         return Err(bad());
     }
     let n = |x: &str| x.parse::<i64>().map_err(|_| bad());
-    Ok((Tuning { system: p[0].into(), frequency: n(p[1])?, bandwidth: n(p[2])?, symbol_rate: n(p[3])?, pol: p[4].into(), modulation: p[5].into() }, n(p[6])?))
+    Ok((
+        Tuning {
+            system: p[0].into(),
+            frequency: n(p[1])?,
+            bandwidth: n(p[2])?,
+            symbol_rate: n(p[3])?,
+            pol: p[4].into(),
+            modulation: p[5].into(),
+        },
+        n(p[6])?,
+    ))
 }
 
 /// The standard channel-to-frequency formulas, not lists of stations: they say where a channel could be,
@@ -363,7 +375,11 @@ impl Source for Dvb {
         let plan = self.plan()?;
         let mut out: Vec<Channel> = Vec::new();
         for (i, t) in plan.iter().enumerate() {
-            progress(Progress { percent: (i * 100 / plan.len()) as i64, found: out.len() as i64, message: format!("{:.1} MHz", t.frequency as f64 / 1e6) });
+            progress(Progress {
+                percent: (i * 100 / plan.len()) as i64,
+                found: out.len() as i64,
+                message: format!("{:.1} MHz", t.frequency as f64 / 1e6),
+            });
             let r = match self.open_tuned(t, Duration::from_secs(3)).await {
                 Ok(r) => r,
                 Err(TuneError::NoLock) => {
@@ -455,7 +471,9 @@ mod linux {
         let f = t.frequency as u32;
         match t.system.as_str() {
             "atsc" => p.extend([prop(cmd::DELIVERY_SYSTEM, dsys::ATSC), prop(cmd::MODULATION, val::VSB_8), prop(cmd::FREQUENCY, f)]),
-            "qam-us" => p.extend([prop(cmd::DELIVERY_SYSTEM, dsys::DVBC_ANNEX_B), prop(cmd::MODULATION, val::QAM_AUTO), prop(cmd::FREQUENCY, f)]),
+            "qam-us" => {
+                p.extend([prop(cmd::DELIVERY_SYSTEM, dsys::DVBC_ANNEX_B), prop(cmd::MODULATION, val::QAM_AUTO), prop(cmd::FREQUENCY, f)])
+            }
             "dvbt" | "dvbt2" => {
                 let s = if t.system == "dvbt2" { dsys::DVBT2 } else { dsys::DVBT };
                 p.extend([
@@ -465,7 +483,9 @@ mod linux {
                     prop(cmd::INVERSION, val::INVERSION_AUTO),
                 ]);
             }
-            "isdbt" => p.extend([prop(cmd::DELIVERY_SYSTEM, dsys::ISDBT), prop(cmd::FREQUENCY, f), prop(cmd::BANDWIDTH_HZ, t.bandwidth as u32)]),
+            "isdbt" => {
+                p.extend([prop(cmd::DELIVERY_SYSTEM, dsys::ISDBT), prop(cmd::FREQUENCY, f), prop(cmd::BANDWIDTH_HZ, t.bandwidth as u32)])
+            }
             "dvbc" => p.extend([
                 prop(cmd::DELIVERY_SYSTEM, dsys::DVBC_ANNEX_A),
                 prop(cmd::FREQUENCY, f),
@@ -545,7 +565,12 @@ mod linux {
 
     pub(super) fn discover() -> Vec<Found> {
         let mut dirs: Vec<_> = std::fs::read_dir("/dev/dvb")
-            .map(|d| d.flatten().map(|e| e.path()).filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("adapter"))).collect())
+            .map(|d| {
+                d.flatten()
+                    .map(|e| e.path())
+                    .filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("adapter")))
+                    .collect()
+            })
             .unwrap_or_default();
         dirs.sort();
         let mut out = Vec::new();

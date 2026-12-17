@@ -90,8 +90,10 @@ pub fn check_tuning(line: &str) -> Result<Tuning> {
     for (k, v) in url::form_urlencoded::parse(raw.as_bytes()) {
         q.entry(k.into_owned()).or_default().push(v.into_owned());
     }
-    const ALLOWED: [&str; 19] =
-        ["src", "fe", "freq", "pol", "ro", "msys", "mtype", "plts", "sr", "fec", "bw", "tmode", "gi", "plp", "t2id", "sm", "c2tft", "ds", "specinv"];
+    const ALLOWED: [&str; 19] = [
+        "src", "fe", "freq", "pol", "ro", "msys", "mtype", "plts", "sr", "fec", "bw", "tmode", "gi", "plp", "t2id", "sm", "c2tft", "ds",
+        "specinv",
+    ];
     for k in q.keys() {
         if !ALLOWED.contains(&k.to_lowercase().as_str()) {
             return Err(Error::msg(format!("{k:?} is not a SAT>IP tuning setting")));
@@ -138,7 +140,9 @@ impl Satip {
             Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) && !h.is_empty() && (!h.contains(':') || h.starts_with('[')) => h,
             _ => &self.host,
         };
-        u.username().is_empty() && u.password().is_none() && u.host_str().is_some_and(|h| h.trim_matches(['[', ']']).eq_ignore_ascii_case(host.trim_matches(['[', ']'])))
+        u.username().is_empty()
+            && u.password().is_none()
+            && u.host_str().is_some_and(|h| h.trim_matches(['[', ']']).eq_ignore_ascii_case(host.trim_matches(['[', ']'])))
     }
 }
 
@@ -173,7 +177,8 @@ impl Source for Satip {
 
     /// Tunes each transponder in turn and reads what is on it.
     async fn scan(&self, _o: ScanOptions, progress: ProgressFn<'_>) -> Result<Vec<Channel>> {
-        let lines: Vec<&str> = self.cfg.opt("transponders").split('\n').map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
+        let lines: Vec<&str> =
+            self.cfg.opt("transponders").split('\n').map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
         if lines.is_empty() {
             let ch = self.channels().await?;
             if ch.is_empty() {
@@ -187,7 +192,11 @@ impl Source for Satip {
         let mut out: Vec<Channel> = Vec::new();
         for (i, line) in lines.iter().enumerate() {
             let q = check_tuning(line)?;
-            progress(Progress { percent: (i * 100 / lines.len()) as i64, found: out.len() as i64, message: format!("Transponder {}", get(&q, "freq")) });
+            progress(Progress {
+                percent: (i * 100 / lines.len()) as i64,
+                found: out.len() as i64,
+                message: format!("Transponder {}", get(&q, "freq")),
+            });
             let input = self.input(&self.tune_url(&q, "all"));
             let input: Vec<&str> = input.iter().map(String::as_str).collect();
             let mut st = relay(&self.env, &input).await?;
@@ -288,14 +297,12 @@ fn parse_description(xml: &[u8]) -> Option<(String, String)> {
             Event::End(_) => {
                 path.pop();
             }
-            Event::Text(t) => {
-                if path.len() == 3 && path[1] == "device" {
-                    let text = t.as_ref().to_string();
-                    match path[2].as_str() {
-                        "friendlyName" => name = text,
-                        "X_SATIPCAP" => caps = text,
-                        _ => {}
-                    }
+            Event::Text(t) if path.len() == 3 && path[1] == "device" => {
+                let text = t.as_ref().to_string();
+                match path[2].as_str() {
+                    "friendlyName" => name = text,
+                    "X_SATIPCAP" => caps = text,
+                    _ => {}
                 }
             }
             Event::Eof => break,

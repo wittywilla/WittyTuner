@@ -22,9 +22,9 @@ use crate::error::{EncryptedError, Error, Result};
 use crate::tuner::{Channel, Config, Driver, Env, Field, Found, Info, Progress, ProgressFn, ScanOptions, Source, Stream, guarded};
 
 #[cfg(test)]
-pub(crate) mod testserver;
-#[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) mod testserver;
 
 /// The model name the built-in demo tuner gives itself.
 const DEMO_MODEL: &str = "WITTYDEMO";
@@ -145,7 +145,9 @@ impl LineupEntry {
     }
     /// These devices name the codecs of a channel, and only ATSC 3.0 uses these.
     fn atsc3(&self) -> bool {
-        self.video_codec.eq_ignore_ascii_case("hevc") || self.audio_codec.eq_ignore_ascii_case("ac4") || self.audio_codec.eq_ignore_ascii_case("ac-4")
+        self.video_codec.eq_ignore_ascii_case("hevc")
+            || self.audio_codec.eq_ignore_ascii_case("ac4")
+            || self.audio_codec.eq_ignore_ascii_case("ac-4")
     }
 }
 
@@ -175,9 +177,7 @@ pub(crate) async fn get_json<T: serde::de::DeserializeOwned>(client: &reqwest::C
 
 /// "200 OK", as Go writes a status.
 pub(crate) fn status_line(s: reqwest::StatusCode) -> String {
-    format!("{} {}", s.as_u16(), s.canonical_reason().unwrap_or(""))
-        .trim_end()
-        .to_string()
+    format!("{} {}", s.as_u16(), s.canonical_reason().unwrap_or("")).trim_end().to_string()
 }
 
 /// How long a scan waits between asking the device how far it is, in milliseconds.
@@ -304,7 +304,13 @@ fn path_escape(s: &str) -> String {
 impl Source for NetTuner {
     fn info(&self) -> Info {
         let d = self.dev();
-        let mut i = Info { driver: "network".into(), name: self.cfg.name.clone(), max_streams: d.tuner_count, detail: self.base.clone(), guide_url: String::new() };
+        let mut i = Info {
+            driver: "network".into(),
+            name: self.cfg.name.clone(),
+            max_streams: d.tuner_count,
+            detail: self.base.clone(),
+            guide_url: String::new(),
+        };
         if !d.model_number.is_empty() {
             i.detail = format!("{} {} at {}", d.friendly_name, d.model_number, self.base).trim().to_string();
         }
@@ -398,7 +404,8 @@ impl Source for NetTuner {
             return Err(Error::Encrypted(EncryptedError { channel: ch.name.clone(), why: ch.encrypted.clone() }));
         }
         let addr = self.stream_url(ch).await?;
-        let res = self.env.stream.get(&addr).send().await.map_err(|e| Error::msg(format!("the tuner could not be reached: {}", http_err(&e))))?;
+        let res =
+            self.env.stream.get(&addr).send().await.map_err(|e| Error::msg(format!("the tuner could not be reached: {}", http_err(&e))))?;
         if res.status().as_u16() != 200 {
             let status = res.status();
             // The device explains itself in a header, as its maker's guide lists.
@@ -410,7 +417,10 @@ impl Source for NetTuner {
             drop(res);
             match num.as_str() {
                 "811" => {
-                    return Err(Error::Encrypted(EncryptedError { channel: ch.name.clone(), why: "the device says it needs copy protection".into() }));
+                    return Err(Error::Encrypted(EncryptedError {
+                        channel: ch.name.clone(),
+                        why: "the device says it needs copy protection".into(),
+                    }));
                 }
                 "803" | "804" | "805" | "809" => return Err(Error::Busy),
                 "801" => return Err(Error::msg("the device no longer has this channel: scan again")),
@@ -604,7 +614,13 @@ pub struct DiscoverOptions {
 
 impl Default for DiscoverOptions {
     fn default() -> Self {
-        DiscoverOptions { port: HDHR_PORT, targets: None, names: vec!["hdhomerun.local".into()], listen: SocketAddr::from(([0, 0, 0, 0], 0)), ssdp: true }
+        DiscoverOptions {
+            port: HDHR_PORT,
+            targets: None,
+            names: vec!["hdhomerun.local".into()],
+            listen: SocketAddr::from(([0, 0, 0, 0], 0)),
+            ssdp: true,
+        }
     }
 }
 
@@ -698,7 +714,9 @@ pub(crate) async fn probe_devices(_env: &Env, mut hosts: Vec<String>) -> Vec<Fou
         let (client, slots, h) = (client.clone(), slots.clone(), h.clone());
         async move {
             let Ok(_permit) = slots.acquire().await else { return Err(Error::msg("cancelled")) };
-            tokio::time::timeout(Duration::from_secs(2), discover_device(&client, &h)).await.unwrap_or_else(|_| Err(Error::msg("timed out")))
+            tokio::time::timeout(Duration::from_secs(2), discover_device(&client, &h))
+                .await
+                .unwrap_or_else(|_| Err(Error::msg("timed out")))
         }
     });
     let results = futures_util::future::join_all(probes).await;

@@ -82,7 +82,12 @@ impl Fake {
         let stream = TestServer::start(move |req| {
             op.fetch_add(1, Ordering::SeqCst);
             let ch = req.path.strip_prefix("/auto/v").unwrap_or("").to_string();
-            let known = lineup(&hostc, sp.get().copied().unwrap_or(0)).as_array().unwrap().iter().find(|l| l["GuideNumber"] == ch.as_str()).cloned();
+            let known = lineup(&hostc, sp.get().copied().unwrap_or(0))
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|l| l["GuideNumber"] == ch.as_str())
+                .cloned();
             let Some(l) = known else { return Resp::status(404).with("X-HDHomeRun-Error", "801 Unknown Channel") };
             if l.get("DRM").is_some() {
                 return Resp::status(503).with("X-HDHomeRun-Error", "811 Content Protection Required");
@@ -186,12 +191,19 @@ impl Fake {
                 let _ = pc.send_to(&hdhr_packet(HDHR_DISCOVER_RES, &p), from).await;
             }
         });
-        DiscoverOptions { port: addr.port(), targets: Some(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]), names: vec![], listen: "127.0.0.1:0".parse().unwrap(), ssdp: false }
+        DiscoverOptions {
+            port: addr.port(),
+            targets: Some(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]),
+            names: vec![],
+            listen: "127.0.0.1:0".parse().unwrap(),
+            ssdp: false,
+        }
     }
 }
 
 fn add(address: &str) -> Box<dyn Source> {
-    new_source("network", Config { name: "Box".into(), options: [("address".to_string(), address.to_string())].into() }, Env::default()).unwrap()
+    new_source("network", Config { name: "Box".into(), options: [("address".to_string(), address.to_string())].into() }, Env::default())
+        .unwrap()
 }
 
 /// Found by the maker's search, it's added by the address the search found.
@@ -222,7 +234,12 @@ async fn hdhomerun_lineup_by_name() {
     read_some(&mut st, 188 * 1000).await;
     drop(st);
     // Some other name is still not the device.
-    let other = Channel { name: "X".into(), number: "2.1".into(), locator: format!("http://elsewhere.local:{}/auto/v2.1", f.stream.addr.port()), ..Default::default() };
+    let other = Channel {
+        name: "X".into(),
+        number: "2.1".into(),
+        locator: format!("http://elsewhere.local:{}/auto/v2.1", f.stream.addr.port()),
+        ..Default::default()
+    };
     let e = s.open(&other).await.unwrap_err().to_string();
     assert!(e.contains("another address"), "{e}");
     s.check_locator(&ch[0].locator).await.expect("the server's check of a stored address");
@@ -322,7 +339,9 @@ async fn mock_device() -> Mock {
     let srv = TestServer::start(move |req| {
         let url = u.get().cloned().unwrap_or_default();
         match req.path.as_str() {
-            "/discover.json" => Resp::ok(format!(r#"{{"FriendlyName":"Box","ModelNumber":"M1","DeviceID":"1234ABCD","TunerCount":2,"BaseURL":"{url}"}}"#)),
+            "/discover.json" => {
+                Resp::ok(format!(r#"{{"FriendlyName":"Box","ModelNumber":"M1","DeviceID":"1234ABCD","TunerCount":2,"BaseURL":"{url}"}}"#))
+            }
             "/lineup.json" => Resp::ok(format!(
                 r#"[{{"GuideNumber":"5.1","GuideName":"WKID","HD":1,"VideoCodec":"MPEG2","URL":"{url}/auto/v5.1"}},
                 {{"GuideNumber":"7.1","GuideName":"LOCK","DRM":1,"URL":"{url}/auto/v7.1"}},
@@ -335,14 +354,20 @@ async fn mock_device() -> Mock {
             )),
             "/lineup.post" => {
                 assert!(
-                    req.method == "POST" && req.query.get("scan").map(String::as_str) == Some("start") && req.query.get("source").map(String::as_str) == Some("Cable"),
+                    req.method == "POST"
+                        && req.query.get("scan").map(String::as_str) == Some("start")
+                        && req.query.get("source").map(String::as_str) == Some("Cable"),
                     "scan request: {req:?}"
                 );
                 Resp::ok("")
             }
             "/lineup_status.json" => {
                 let n = p.fetch_add(1, Ordering::SeqCst) + 1;
-                if n < 3 { Resp::ok(format!(r#"{{"ScanInProgress":1,"Progress":{},"Found":{}}}"#, n * 30, n)) } else { Resp::ok(r#"{"ScanInProgress":0}"#) }
+                if n < 3 {
+                    Resp::ok(format!(r#"{{"ScanInProgress":1,"Progress":{},"Found":{}}}"#, n * 30, n))
+                } else {
+                    Resp::ok(r#"{"ScanInProgress":0}"#)
+                }
             }
             "/auto/v5.1" => Resp::ok(ts_packet(0x100, false).repeat(100)),
             "/auto/v12.1" => Resp::status(503).with("X-HDHomeRun-Error", "806 Tune Failed"),
@@ -389,7 +414,12 @@ async fn network_tuner() {
     let seen = Mutex::new(Vec::new());
     let got = s.scan(ScanOptions { source: "Cable".into() }, &|p| seen.lock().unwrap().push(p)).await.unwrap();
     let seen = seen.lock().unwrap();
-    assert!(got.len() == 8 && m.polls.load(Ordering::SeqCst) == 3 && seen.len() == 3 && seen[1].percent == 60, "scan: {} channels, {} polls, {seen:?}", got.len(), m.polls.load(Ordering::SeqCst));
+    assert!(
+        got.len() == 8 && m.polls.load(Ordering::SeqCst) == 3 && seen.len() == 3 && seen[1].percent == 60,
+        "scan: {} channels, {} polls, {seen:?}",
+        got.len(),
+        m.polls.load(Ordering::SeqCst)
+    );
 }
 
 #[test]
@@ -399,7 +429,25 @@ fn hdhr_discovery_packets() {
     let n = req.len();
     assert_eq!(u32::from_le_bytes([req[n - 4], req[n - 3], req[n - 2], req[n - 1]]), crc32_ieee(&req[..n - 4]), "crc");
     let url = "http://192.168.1.5:80";
-    let mut tags = vec![HDHR_TAG_TYPE, 4, 0, 0, 0, 1, HDHR_TAG_ID, 4, 0x12, 0x34, 0x56, 0x78, HDHR_TAG_TUNERS, 1, 3, HDHR_TAG_BASE_URL, url.len() as u8];
+    let mut tags = vec![
+        HDHR_TAG_TYPE,
+        4,
+        0,
+        0,
+        0,
+        1,
+        HDHR_TAG_ID,
+        4,
+        0x12,
+        0x34,
+        0x56,
+        0x78,
+        HDHR_TAG_TUNERS,
+        1,
+        3,
+        HDHR_TAG_BASE_URL,
+        url.len() as u8,
+    ];
     tags.extend_from_slice(url.as_bytes());
     let r = parse_hdhr_reply(&hdhr_packet(HDHR_DISCOVER_RES, &tags)).expect("a reply");
     assert!(r.id == 0x12345678 && r.tuners == 3 && r.base_url == url, "{r:?}");
@@ -479,7 +527,8 @@ async fn the_search_asks_devices_together() {
         hosts.push(s.addr.to_string());
         servers.push(s);
     }
-    let tuner = TestServer::start(|_| Resp::ok(r#"{"DeviceID":"1234ABCD","FriendlyName":"Box","ModelNumber":"HDTC-2US","TunerCount":2}"#)).await;
+    let tuner =
+        TestServer::start(|_| Resp::ok(r#"{"DeviceID":"1234ABCD","FriendlyName":"Box","ModelNumber":"HDTC-2US","TunerCount":2}"#)).await;
     hosts.push(tuner.addr.to_string());
     let start = Instant::now();
     let found = tokio::time::timeout(Duration::from_secs(10), probe_devices(&Env::default(), hosts)).await.unwrap();
@@ -507,4 +556,14 @@ fn hdhr_reply_seeds() {
         let _ = parse_hdhr_reply(&hdhr_packet(HDHR_DISCOVER_RES, &body));
     }
     let _ = parse_hdhr_reply(&[0xff; 16]);
+}
+
+#[test]
+fn device_base_cases() {
+    for (i, want) in
+        [("192.168.1.5", "http://192.168.1.5"), ("http://box:5004/", "http://box:5004"), ("https://x.test/a/b", "https://x.test")]
+    {
+        assert_eq!(device_base(i).unwrap(), want, "{i}");
+    }
+    assert!(device_base("ftp://x").is_err());
 }

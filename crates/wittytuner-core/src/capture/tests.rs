@@ -7,7 +7,11 @@ use super::*;
 use crate::tuner::drivers as all;
 
 fn dev(driver: &str, o: &[(&str, &str)]) -> Capture {
-    Capture::new(Config { options: o.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), ..Default::default() }, Env::default(), driver)
+    Capture::new(
+        Config { options: o.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), ..Default::default() },
+        Env::default(),
+        driver,
+    )
 }
 
 #[test]
@@ -24,7 +28,10 @@ fn capture_parsing() {
         "[AVFoundation indev @ 0x7f] AVFoundation video devices:\n[AVFoundation indev @ 0x7f] [0] FaceTime Camera\n[AVFoundation indev @ 0x7f] [1] USB Capture\n[AVFoundation indev @ 0x7f] AVFoundation audio devices:\n[AVFoundation indev @ 0x7f] [0] Built-in Mic\n",
     );
     assert!(v.len() == 2 && v[1] == "USB Capture" && a.len() == 1, "{v:?} {a:?}");
-    assert!(check_device_name(&["-f lavfi"]).is_err() && check_device_name(&["a\nb"]).is_err() && check_device_name(&["a\"b"]).is_err(), "names that could be read as options must be refused");
+    assert!(
+        check_device_name(&["-f lavfi"]).is_err() && check_device_name(&["a\nb"]).is_err() && check_device_name(&["a\"b"]).is_err(),
+        "names that could be read as options must be refused"
+    );
     let got = dev("dshow", &[("video", "USB Capture"), ("audio", "Line In")]).input().join(" ");
     assert!(got.contains("-i video=USB Capture:audio=Line In"), "{got}");
     let got = dev("avfoundation", &[("video", "USB"), ("audio", "Mic")]).input().join(" ");

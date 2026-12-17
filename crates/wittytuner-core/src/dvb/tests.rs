@@ -42,7 +42,10 @@ fn locator_round_trip() {
 fn channels_conf() {
     let text = "[CHANNEL]\n\t# comment\n[News One]\n\tDELIVERY_SYSTEM = ATSC\n\tVCHANNEL = 5.1\n\tSERVICE_ID = 3\n\tFREQUENCY = 177000000\n[Locked]\n\tFREQUENCY = 177000000\n\tSERVICE_ID = 4\n\tCA_ID = 256\n";
     let got = parse_channels_conf("atsc", text);
-    assert!(got.len() == 2 && got[0].name == "News One" && got[0].number == "5.1" && got[0].program == 3 && got[0].encrypted.is_empty(), "{got:?}");
+    assert!(
+        got.len() == 2 && got[0].name == "News One" && got[0].number == "5.1" && got[0].program == 3 && got[0].encrypted.is_empty(),
+        "{got:?}"
+    );
     assert!(!got[1].encrypted.is_empty(), "CA_ID must mark the channel");
     let zap = parse_channels_conf("atsc", "KIDS:177000000:8VSB:49:52:3\n");
     assert!(zap.len() == 1 && zap[0].name == "KIDS" && zap[0].program == 3, "{zap:?}");
@@ -66,7 +69,11 @@ fn lnb_chooses_the_oscillator() {
 #[test]
 fn the_driver_checks_its_settings() {
     let mk = |o: &[(&str, &str)]| {
-        crate::tuner::new_source("dvb", Config { options: o.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), ..Default::default() }, Env::default())
+        crate::tuner::new_source(
+            "dvb",
+            Config { options: o.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), ..Default::default() },
+            Env::default(),
+        )
     };
     if cfg!(target_os = "linux") {
         assert!(mk(&[("system", "atsc")]).is_ok());
