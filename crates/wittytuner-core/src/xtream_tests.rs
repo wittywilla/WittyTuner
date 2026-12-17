@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use super::testhttp::{Resp, Server, serve, ts_packet};
 use super::*;
+use crate::testhttp::{Resp, Server, serve, ts_packet};
 use crate::tuner::new_source;
 
 /// A stand-in for an Xtream-style panel, with generated channels.
@@ -89,7 +89,7 @@ async fn xtream_channels() {
         locator: live(id),
         ..Default::default()
     };
-    let want = vec![
+    let want = [
         Channel {
             group: "News".into(),
             logo: "http://logo.test/1.png".into(),

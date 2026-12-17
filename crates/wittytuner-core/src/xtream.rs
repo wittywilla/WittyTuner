@@ -16,7 +16,7 @@ use serde_json::value::RawValue;
 use url::Url;
 
 use crate::catchup::{MAX_CATCHUP_DAYS, XC};
-use crate::error::{EncryptedError, Error, Result};
+use crate::error::{Error, Result};
 use crate::helperenv::{check_reach, local_playlist};
 use crate::iptv::{MAX_ENTRIES, check_stream_url, first_non_empty, open_address};
 use crate::noaddress::reqwest_error;
@@ -149,8 +149,7 @@ impl Xtream {
         if !ua.is_empty() {
             req = req.header("User-Agent", ua);
         }
-        let res =
-            req.send().await.map_err(|e| Error::msg(format!("the provider could not be reached: {}", reqwest_error(&e))))?;
+        let res = req.send().await.map_err(|e| Error::msg(format!("the provider could not be reached: {}", reqwest_error(&e))))?;
         let code = res.status().as_u16();
         if code == 401 || code == 403 {
             self.refused("refused");
@@ -541,10 +540,6 @@ impl<'de> Deserialize<'de> for FlexInt {
         }))
     }
 }
-
-#[cfg(test)]
-#[path = "testhttp.rs"]
-mod testhttp;
 
 #[cfg(test)]
 #[path = "xtream_tests.rs"]

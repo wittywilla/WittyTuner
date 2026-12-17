@@ -4,7 +4,7 @@ use futures_util::StreamExt;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 
-use super::testhttp::{Resp, serve, ts_packet};
+use crate::testhttp::{Resp, serve, ts_packet};
 use crate::tuner::{Config, Env, new_source};
 
 fn opts(pairs: &[(&str, &str)]) -> HashMap<String, String> {

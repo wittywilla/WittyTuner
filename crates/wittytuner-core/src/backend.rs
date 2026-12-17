@@ -156,8 +156,7 @@ impl Source for Backend {
         for (k, v) in self.headers() {
             req = req.header(k, v);
         }
-        let res =
-            req.send().await.map_err(|e| Error::msg(format!("the backend could not be reached: {}", reqwest_error(&e))))?;
+        let res = req.send().await.map_err(|e| Error::msg(format!("the backend could not be reached: {}", reqwest_error(&e))))?;
         let status = res.status();
         if status.as_u16() == 401 || status.as_u16() == 403 {
             return Err(Error::msg("the backend refused the user name and password"));
@@ -206,8 +205,7 @@ impl Source for Backend {
         if u.scheme() != "http" && u.scheme() != "https" {
             return Err(not_stream());
         }
-        let host =
-            if self.host.is_empty() { Url::parse(&self.base).map(|b| hostname(&b)).map_err(|e| Error::msg(e))? } else { self.host.clone() };
+        let host = if self.host.is_empty() { Url::parse(&self.base).map(|b| hostname(&b)).map_err(Error::msg)? } else { self.host.clone() };
         if !hostname(&u).eq_ignore_ascii_case(&host) {
             return Err(Error::msg("streams stay on the backend's own host"));
         }
@@ -218,9 +216,7 @@ impl Source for Backend {
 /// Reads at most `limit` bytes of a response body, as the Go code did with a limited reader.
 async fn read_limited(mut res: reqwest::Response, limit: usize) -> Result<Vec<u8>> {
     let mut body = Vec::new();
-    while let Some(chunk) =
-        res.chunk().await.map_err(|e| Error::msg(format!("the backend could not be reached: {}", reqwest_error(&e))))?
-    {
+    while let Some(chunk) = res.chunk().await.map_err(|e| Error::msg(format!("the backend could not be reached: {}", reqwest_error(&e))))? {
         let room = limit - body.len();
         if chunk.len() >= room {
             body.extend_from_slice(&chunk[..room]);
@@ -279,10 +275,6 @@ pub fn parse_svdrp_channel(s: &str, host: &str, port: &str) -> Option<Channel> {
     }
     Some(c)
 }
-
-#[cfg(test)]
-#[path = "testhttp.rs"]
-mod testhttp;
 
 #[cfg(test)]
 #[path = "backend_tests.rs"]
