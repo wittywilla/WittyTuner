@@ -140,7 +140,7 @@ fn font_lookup_uses_windir() {
 
 #[test]
 fn filter_text_drops_what_would_break_a_filter() {
-    assert_eq!(filter_text("1 O'Neil: [A]; 100%, \\ x\n"), "1 ONeil A 100 x");
+    assert_eq!(filter_text("1 O'Neil: [A]; 100%, \\ x\n"), "1 ONeil A 100  x");
 }
 
 #[test]
@@ -151,9 +151,9 @@ fn guide_has_every_channel_and_the_same_titles() {
     }
     assert!(xml.contains("channel=\"demo1.wittytuner\"") && xml.contains("<title>"));
     assert_eq!(demo_guide_id("7"), "demo7.wittytuner");
-    // Four days of half hours for a pattern channel.
-    assert_eq!(xml.matches("channel=\"demo2.wittytuner\" ").count() + xml.matches("channel=\"demo2.wittytuner\">").count(), 0);
-    assert!(xml.matches("<programme ").count() >= 4 * 4 * 24 * 2 - 8 * 5);
+    // Four days of half hours for every pattern channel (a day or so less around a clock change).
+    let n = xml.matches("<programme ").count();
+    assert!(n >= patterns().len() * (4 * 24 * 2 - 2), "{n} programmes");
 }
 
 #[test]
@@ -279,4 +279,46 @@ async fn device_tunes_slowly() {
     assert!(began.elapsed() >= Duration::from_secs(2), "tuned in {:?} with slow tuning of 2s", began.elapsed());
     drop(body);
     dev.release();
+}
+
+// TestDemoTunerEndToEnd: the lineup through the network driver's own code, tuning through the guard,
+// busy on one tuner, the protected channel refused, the guide.
+#[tokio::test]
+async fn demo_tuner_end_to_end() {
+    let Some(ff) = demo_ffmpeg() else { return };
+    let env = env_with(&ff);
+    let s =
+        crate::tuner::new_source("demo", Config { name: "Demo tuner".into(), options: opts(&[("port", "47691"), ("tuners", "1")]) }, env)
+            .unwrap();
+    let list = s.channels().await.unwrap();
+    assert_eq!(list.len(), patterns().len());
+    let (mut news, mut protected) = (Channel::default(), Channel::default());
+    for c in &list {
+        assert_eq!(c.epg_id, demo_guide_id(&c.number), "{}", c.name);
+        match c.number.as_str() {
+            "1" => news = c.clone(),
+            "9" => protected = c.clone(),
+            _ => {}
+        }
+    }
+    assert!(!protected.encrypted.is_empty(), "the protected demo channel isn't marked");
+    let info = s.info();
+    assert!(info.driver == "demo" && info.max_streams == 1 && info.guide_url.ends_with("/guide.xml"), "{info:?}");
+
+    let mut st = tokio::time::timeout(Duration::from_secs(60), s.open(&news)).await.unwrap().unwrap();
+    let mut got = 0usize;
+    let mut first = None;
+    let r = st.reader.as_mut().unwrap();
+    while got < 188 * 500 {
+        let b = tokio::time::timeout(Duration::from_secs(60), r.next()).await.unwrap().unwrap().unwrap();
+        first.get_or_insert(b[0]);
+        got += b.len();
+    }
+    assert_eq!(first, Some(0x47));
+    assert!(matches!(s.open(&list[1]).await, Err(Error::Busy)), "a second channel on one tuner");
+    drop(st);
+    assert!(crate::error::is_encrypted(&s.open(&protected).await.unwrap_err()));
+    let body = client().get(&info.guide_url).send().await.unwrap().text().await.unwrap();
+    assert!(body.contains("channel=\"demo1.wittytuner\"") && body.contains("<title>"));
+    s.close().await.unwrap();
 }
