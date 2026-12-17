@@ -4,13 +4,16 @@
 //! Ports of TestCustomCommand and TestSplitCommand (tuner_test.go). The Go test ran its own test binary as
 //! the "tuner"; here a small shell script (or a batch file on Windows) writes the packets.
 
+#[cfg(unix)]
 use futures_util::StreamExt;
 
 use super::*;
+#[cfg(unix)]
 use crate::error::is_encrypted;
 use crate::tuner::{drivers as all_drivers, new_source};
 
 /// A file of 3000 packets of PID 0x100, clear or scrambled, as the Go test's own binary printed them.
+#[cfg(unix)]
 fn packets_file(dir: &std::path::Path, scrambled: bool) -> String {
     let mut pkt = [0x47u8; 188];
     (pkt[1], pkt[2], pkt[3]) = (0x01, 0x00, if scrambled { 0x90 } else { 0x10 });
