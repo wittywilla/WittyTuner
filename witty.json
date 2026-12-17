@@ -1,0 +1,149 @@
+{
+  "$schema": "https://schemas.wittymediaserver.com/module/7/manifest.json",
+  "id": "wittytuner",
+  "name": "WittyTuner",
+  "version": "0.10.0-alpha",
+  "publisher": "wittywilla",
+  "license": "AGPL-3.0-or-later",
+  "repo": "wittywilla/WittyTuner",
+  "status": "experimental",
+  "api": "7",
+  "server": ">=0.10.0-alpha",
+  "summary": "Live TV sources: network tuners, IPTV playlists, capture cards and guide data. Encrypted channels are refused.",
+  "categories": [
+    "tv"
+  ],
+  "permissions": [
+    {
+      "capability": "network",
+      "any": true,
+      "why": "Reads the tuners, playlists and guide sources an administrator adds, here or on the internet. The server's owner chooses which networks it may reach."
+    },
+    {
+      "capability": "programs",
+      "programs": [
+        "tool:ffmpeg",
+        "tool:ffprobe"
+      ],
+      "why": "Brings a stream to MPEG-TS without converting it, and looks at what a tuned channel carries."
+    },
+    {
+      "capability": "devices",
+      "devices": [
+        "tuner"
+      ],
+      "why": "Opens the tuner and capture cards attached to this machine."
+    },
+    {
+      "capability": "data",
+      "why": "Keeps the tuners, their channels, what was found about each channel, and the guide sources in its own folder."
+    },
+    {
+      "capability": "features.provide",
+      "features": [
+        "tv.tuner"
+      ],
+      "why": "Gives WittyTV the channels and opens them, within each tuner's limit."
+    },
+    {
+      "capability": "features.use",
+      "features": [
+        "tv.guide.ingest"
+      ],
+      "why": "Hands the guide it reads to WittyTV, which keeps the programmes, and learns which channels it matched."
+    },
+    {
+      "capability": "events.emit",
+      "why": "Says when channels were added, removed or changed."
+    }
+  ],
+  "processes": {
+    "main": {
+      "run": "on-demand",
+      "idleStop": "2m",
+      "limits": {
+        "memory": "192MB",
+        "cpu": 1,
+        "processes": 8
+      }
+    }
+  },
+  "build": {
+    "main": {
+      "kind": "rust",
+      "main": "wittytuner"
+    }
+  },
+  "routes": "api.json",
+  "settings": "settings.json",
+  "ui": {
+    "documents": [
+      "screens.json"
+    ]
+  },
+  "provides": [
+    {
+      "name": "tv.tuner",
+      "version": "1.0.0",
+      "contract": "features/tv.tuner.json",
+      "process": "main",
+      "label": "TV tuners"
+    }
+  ],
+  "uses": [
+    {
+      "name": "tv.guide.ingest",
+      "range": "^1.0.0",
+      "optional": true
+    }
+  ],
+  "events": {
+    "emit": [
+      {
+        "type": "channels-changed",
+        "schema": "events/channels-changed.json"
+      }
+    ]
+  },
+  "extends": {
+    "jobs": [
+      {
+        "id": "guide-refresh",
+        "label": "Read guide sources",
+        "process": "main",
+        "every": "30m",
+        "timeout": "15m",
+        "byHand": true
+      }
+    ],
+    "checks": [
+      {
+        "id": "channels",
+        "label": "Are any channels failing their health check?",
+        "process": "main"
+      }
+    ],
+    "setup": [
+      {
+        "id": "tv",
+        "label": "Live TV",
+        "run": {
+          "page": "wittytuner-setup"
+        }
+      }
+    ]
+  },
+  "declares": {
+    "logTopics": [
+      "tuner",
+      "guide"
+    ]
+  },
+  "data": {
+    "format": 1,
+    "backup": "settings",
+    "export": false,
+    "uninstall": "ask"
+  },
+  "statusNote": "Early alpha: not yet tried with real tuners."
+}

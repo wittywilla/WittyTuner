@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 WittyWilla and contributors
+
+//! WittyTuner, a module for WittyMediaServer (module API 7): the live TV tuners and playlists, and their
+//! channels. WittyTV watches, records and shows them through `tv.tuner`, and takes the guide this module
+//! reads through `tv.guide.ingest`. Idle costs nothing: no timer runs when nothing is tuned.
+
+mod check;
+mod fail;
+mod feature;
+mod guide;
+mod health;
+mod help;
+mod host;
+mod manager;
+mod routes;
+mod sources;
+mod store;
+mod stream;
+#[cfg(test)]
+mod tests;
+
+// One thread is enough for work that is mostly waiting, and it keeps the module small.
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> std::process::ExitCode {
+    wittytuner_core::tls::install();
+    let src = |name: &'static str| move |cx, req| sources::source(cx, name, req);
+    let n = feature::NAME;
+    witty::Module::new()
+        .routes(routes::router())
+        .busy(routes::busy)
+        .source(sources::TUNERS, src(sources::TUNERS))
+        .source(sources::FOUND, src(sources::FOUND))
+        .source(sources::DRIVERS, src(sources::DRIVERS))
+        .source(sources::ADD, src(sources::ADD))
+        .source(sources::TUNER, src(sources::TUNER))
+        .source(sources::CHANNELS, src(sources::CHANNELS))
+        .source(sources::GUIDES, src(sources::GUIDES))
+        .source(sources::REVIEW, src(sources::REVIEW))
+        .source(sources::HELP, src(sources::HELP))
+        .feature(n, "channels", feature::channels)
+        .feature(n, "open", feature::open)
+        .feature(n, "release", feature::release)
+        .feature(n, "recheck", feature::recheck)
+        .feature(n, "note", feature::note)
+        .feature(n, "status", feature::status)
+        .job("guide-refresh", routes::guide_job)
+        .check("channels", routes::doctor)
+        .quiesce(routes::quiesce)
+        .uninstall(routes::uninstall)
+        .run()
+        .await
+}
