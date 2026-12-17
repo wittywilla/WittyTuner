@@ -224,7 +224,7 @@ impl Manager {
                             Some(b) => format!("Best guess: {} ({}%)", b.name, b.score),
                             None => "No guess".into(),
                         };
-                        let mut r = row(&format!("review-{}", c.id), &format!("{} {}", c.number, c.name).trim().to_string(), &sub, "guide");
+                        let mut r = row(&format!("review-{}", c.id), format!("{} {}", c.number, c.name).trim(), &sub, "guide");
                         if let Some(b) = best {
                             r.insert("trailing".into(), json!("Use it"));
                             command(&mut r, CMD_MATCH, &c.id.to_string(), json!({"epg": b.id}), "");
@@ -356,7 +356,7 @@ impl Manager {
                 }
                 let mut r = row(
                     &format!("ch-{}", v.id),
-                    &format!("{} {}", v.number, v.name).trim().to_string(),
+                    format!("{} {}", v.number, v.name).trim(),
                     &sub.join(", "),
                     if v.radio { "radio" } else { "tv" },
                 );

@@ -212,6 +212,7 @@ impl Store {
 
     /// Writes what changed now.
     pub fn flush(&self) -> std::io::Result<()> {
+        #[allow(clippy::type_complexity)]
         let (state, chans): (Option<Vec<u8>>, Vec<(i64, Vec<u8>)>) = {
             let mut g = self.lock();
             g.scheduled = false;

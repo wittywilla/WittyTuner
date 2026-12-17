@@ -1,0 +1,114 @@
+# WittyTuner: the module layer in Rust (`crates/wittytuner`)
+
+The driver and parser half is `crates/wittytuner-core` (see `RUST-PORT-CORE.md`). This is the module half: a single
+process (`wittytuner`) for module API 7. No `.go` file is left; `go.mod`, the old manifests, the web bundle and the Go
+workflows are gone. Every test uses fakes (a fake server, playlists and guides in a temporary folder); nothing plays
+sound, touches a real tuner or a media folder, or uses port 9797.
+
+## How it is built
+
+| Part | File | What it does |
+|---|---|---|
+| Storage | `store.rs` | Atomic JSON files in the data folder (`state.json`, `channels-<tuner>.json`), debounced; no database. |
+| Server | `host.rs` | The `Host` trait: `tv.guide.ingest` (`ids`, `put`, `forget`), tickets, the `channels-changed` event, tools, settings. `LiveHost` keeps the latest call's client for work that outlives a call. |
+| Tuners | `manager.rs` | Add, change, remove, refresh, scans, discovery; channels re-keyed by name and group; vanished channels kept hidden for 7 days. |
+| Streams | `stream.rs` | `open` within each tuner's limit with backups, slots, `release`, `recheck`, `note`, `status`; every stream is raw MPEG-TS (a stream FFmpeg would open is copied to MPEG-TS first). |
+| Checks | `health.rs`, `check.rs` | Channel health (2 workers, never the last tuner), source checks, the 8 s channel test, the doctor check. |
+| Guide | `guide.rs` | Reads XMLTV (plain or gzip) as it arrives, sends it to WittyTV in parts of at most 900 000 bytes, matches channels by id, name and call sign, remembers hand-made matches. |
+| `tv.tuner` | `feature.rs` | The six calls of `features/tv.tuner.json`, which is also shipped as the module's contract. |
+| Routes | `routes.rs`, `api.json` | The module's own routes; `/stream/{slot}` is reached with the host's ticket. |
+| Screens | `sources.rs`, `screens.json` | SDUI 9 pages and commands, drawn the same on every app. |
+
+Rules held everywhere: `sourceId` is the tuner's id as a whole number in text; channels carry `tunerName`, `driver` and
+`guideShift` (left out at 0); a logo is http or https only; no address, path or login appears in an answer, a refusal or
+a log line shown to people (`fail::public_text`); refusals are `encrypted`, `busy`, `not-found`, `no-archive`,
+`unreachable`. Overrides (number, name, guide and logo choices) and merges are WittyTV's and are not stored here. HTTP
+clients use rustls with `ring` only (no aws-lc), so it builds for Windows without a C toolchain.
+
+Idle costs nothing: no timer runs when nothing is tuned. The process starts on demand and stops after 2 minutes idle
+(`busy()` is true only while a stream, scan, check or guide read runs). The guide refreshes from a manifest job every 30
+minutes, which reads only the sources due (default every 12 hours).
+
+## Rows
+
+"Done" means the behaviour exists and the named test (or the check) proves it. "Partial" says what is missing.
+
+| Row | State | Proof or gap |
+|---|---|---|
+| TUN-001 encrypted help | done | `GET /help/encrypted`, source `wittytuner.help`, page `wittytuner-encrypted`; `the_screens_rows_draw_and_every_command_exists`. No brand names. |
+| TUN-002 drivers | done | `GET /drivers`; `the_demo_tuner_is_off_until_the_owner_allows_it`. |
+| TUN-003 discover | done (module half) | `GET /discover`, source `wittytuner.found`; demo offered once. Real network finders unproven here. |
+| TUN-004 list tuners | done | `a_tuner_is_added_and_its_channels_answer_the_contract`. |
+| TUN-005 add tuner | done | `passwords_are_masked_and_a_masked_one_keeps_the_stored`; `POST /tuners` and `POST /tuners/new/{driver}` (the form). |
+| TUN-006 check settings | done | `a_source_that_cannot_be_read_says_what_kind_of_problem_it_is`. |
+| TUN-007 change tuner | done | `passwords_are_masked_and_a_masked_one_keeps_the_stored`. |
+| TUN-008 remove tuner | done | `deleting_a_tuner_forgets_its_guide`. |
+| TUN-009 refresh | done | `a_changed_channel_id_keeps_its_record_and_a_vanished_one_is_kept_hidden`. Overrides are WittyTV's. |
+| TUN-010 scan | partial | start/progress/finish proven (`a_scan_reports_progress_and_ends`); real DVB, SAT>IP and network scans need hardware. |
+| TUN-011 scan progress | done | `a_scan_reports_progress_and_ends`. |
+| TUN-012 test a channel | partial | `check.rs` (8 s listen, guard, ffprobe summary); needs a real stream, so unproven. |
+| TUN-013 list channels | done | `a_tuner_is_added_and_its_channels_answer_the_contract`. |
+| TUN-014 show/hide all | done | `hiding_and_showing_channels_and_the_doctor`. |
+| TUN-015..017 health check | partial | start, progress, stop in `health.rs`; opening a channel needs a real stream (or FFmpeg), so the workers are unproven. |
+| TUN-018 edit a channel | WittyTV's | Not stored here. |
+| TUN-019 bulk | partial | enable/disable (`PUT /channels/enabled`) done; renumber and merge are WittyTV's. |
+| TUN-020 duplicates | partial | read-only list (`duplicates_group_by_name_and_health`); merging is WittyTV's. |
+| TUN-021..024 guide sources | done | `a_guide_goes_in_parts_that_rejoin_to_the_original_and_each_fits`, `a_gzipped_guide_is_read_too`, `guide_places_are_checked_and_never_shown_in_full`, `deleting_a_tuner_forgets_its_guide`. |
+| TUN-025 guide ids | done | `GET /guides/ids` from `tv.guide.ingest` `ids`. |
+| TUN-026 review | done | `channels_are_matched_to_the_guide_and_a_manual_match_is_remembered`. |
+| TUN-029 add a found tuner | done | `POST /found/{key}`; the key is a hash of what was found, so no address is in a row. |
+| TUN-030 setup step | partial | The step (`extends.setup`, page `wittytuner-setup`) is declared and drawn. No Host call marks it done; only the catalogue's `setup.skip` exists. |
+| TUN-031 channels | done | `a_tuner_is_added_and_its_channels_answer_the_contract` validates against the contract. |
+| TUN-032 open | partial | Refusals and backups proven (`refused_opens_say_why_without_addresses`); a stream that plays needs a real source or FFmpeg. |
+| TUN-033 stream | partial | `GET /stream/{slot}` (ticket auth); a body once, release on end. Unproven against a host. |
+| TUN-034 release | done | `release` drops the slot (frees the tuner); contract shape. |
+| TUN-035 recheck | partial | Wired to the driver's `recheck`; needs a real HLS/key stream. |
+| TUN-036 note | done | `refused_opens_say_why_without_addresses` (encrypted then clear). |
+| TUN-037 settings page | done | Screens `wittytuner` (tuners, found, kinds, guides, review) and `settings.json`. |
+| TUN-038 setup wizard | partial | See TUN-030 and TUN-097. |
+| TUN-039 help route | done | Page `wittytuner-encrypted`. |
+| TUN-057 refresh schedule | done | Job `guide-refresh` every 30 min; per source due after `guideRefreshHours`. |
+| TUN-058 guide warning | done | `GuideView.warning` (stale over 2 days with an error, or ends within 12 hours). |
+| TUN-062 doctor | done | `hiding_and_showing_channels_and_the_doctor`. |
+| TUN-063 uninstall | done | `data_survives_a_restart_and_goes_with_an_uninstall`; `data.uninstall: ask`. |
+| TUN-064 start-up | partial | Sources start on demand (idle costs nothing); the demo tuner starts when first used. |
+| TUN-065 guide job | done | Manifest job, not a loop. |
+| TUN-066 health workers | partial | See TUN-015. |
+| TUN-067 guide index cache | done | 30 s cache (`guide_index`), dropped when channels or guide change. |
+| TUN-070 streams at once | done | `settings.json` and per-tuner `maxStreams`; `status_and_the_limit`. |
+| TUN-089 setup row | partial | See TUN-030. |
+| TUN-090 overview | partial | Counts per tuner on the tuner rows; no separate overview section. |
+| TUN-091, 092 filters | partial | Search by name or number only (`q`); filters by group, country and language are not drawn. |
+| TUN-093 list actions | partial | show/hide, check and scan are there; renumber and merge are WittyTV's. |
+| TUN-094 guide review | done | Source `wittytuner.review` takes the best guess with one press; search is `GET /guides/search`. |
+| TUN-095 logo picker | WittyTV's | Overrides are not stored here. |
+| TUN-096 status labels | partial | The driver's status is in `GET /drivers`; the screens do not show it. |
+| TUN-097, 098 wizard and messages | partial | Found devices and kinds are drawn; check messages are in `POST /tuners/check`; no multi-step wizard. |
+| TUN-099 streams at once | done | `settings.json`. |
+| TUN-100 manifest | done | `witty.json`, `witty check --strict`. |
+| TUN-101 SDUI pages | done | `screens.json`, tested by `the_screens_rows_draw_and_every_command_exists`. |
+| TUN-102 environment | done | The data folder comes from the SDK; `WMS_TUNER_COMMANDS=1` still allows the command driver. |
+| TUN-103 store | done | JSON files; `data_survives_a_restart_and_goes_with_an_uninstall`. No 0.9 migration (by decision). |
+| TUN-104, 105 workflows | done | Generated by `witty workflows --force` (`ci.yml`, `release.yml`). |
+| TUN-106, 107 web and SDUI-writer scripts | not applicable | No web bundle and no TypeScript writer remain. |
+| TUN-108 help text | done | `help.rs`, with a checked date, no product names. |
+| TUN-109 internet playlist names | done | `guide::place_of` shows only the scheme and host; a playlist from the internet may only name web addresses. |
+
+## Gaps in the contracts
+
+- `tv.tuner` `open` has no field for an FFmpeg input, so every stream is copied to MPEG-TS first (needs FFmpeg).
+- `backups` is a boolean in the contract. This module accepts a list of channel ids and tries them in order; `true`
+  alone names none.
+- The emit type must match `^[a-z][a-z0-9-]{0,63}$`, so the event is `channels-changed`, not `channelsChanged`.
+- No Host call marks a setup step done.
+- A guide source of the owner's own is a source id of its own, not tied to a tuner.
+
+## Windows
+
+Built with `ring` only; `cargo check --target x86_64-pc-windows-msvc` is the check. The `dvb` and `v4l2` drivers are
+Linux only; capture cards and network tuners are the Windows kinds. Not yet run on a Windows machine.
+
+## Unproven (needs real hardware or services)
+
+DVB, SAT>IP and network tuner scans and streams; an IPTV provider; a real stream through `open` and `/stream/{slot}`;
+the host's ticket handling of a streamed answer; the channel test and the health workers against a live signal.
