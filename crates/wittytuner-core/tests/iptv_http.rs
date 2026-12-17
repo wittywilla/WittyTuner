@@ -392,5 +392,76 @@ async fn redirects_cant_lead_home() {
     assert!(open_http_stream_with(&env, &ch, "", &Vec::new(), Duration::from_secs(5)).await.is_err());
 }
 
+// What the archive sends is held to every rule a live stream is. (TestOpenArchive)
+#[tokio::test]
+async fn open_archive() {
+    let asked = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let a2 = asked.clone();
+    let srv = serve(move |r| match r.path.split('?').next().unwrap_or("") {
+        "/ch.ts" => {
+            a2.lock().unwrap().push(r.path.split_once('?').map(|x| x.1).unwrap_or("").to_string());
+            Resp::ok(ts_packets(0x100, false, 50))
+        }
+        "/archive/locked.m3u8" => Resp::ok("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n#EXTINF:4,\nseg1.ts\n#EXT-X-ENDLIST\n"),
+        _ => Resp::status(404),
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("list.m3u");
+    std::fs::write(&path, format!("#EXTM3U\n#EXTINF:-1 catchup=\"shift\" catchup-days=\"1\",Ch\n{}/ch.ts\n", srv.url())).unwrap();
+    let s = new_source("iptv", cfg("", &[("playlist", path.to_str().unwrap())]), Env::default()).unwrap();
+    let list = s.channels().await.unwrap();
+    assert_eq!(list.len(), 1);
+    let mut ch = list[0].clone();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+    let start = now - 3600;
+    ch.archive_start = start;
+    let st = s.open(&ch).await.expect("archive");
+    assert!(st.guard.is_some());
+    drop(st);
+    {
+        let a = asked.lock().unwrap();
+        assert_eq!(a.len(), 1, "{a:?}");
+        assert!(a[0].starts_with(&format!("utc={start}&lutc=")), "asked for {a:?}");
+    }
+    ch.archive_start = now - 48 * 3600;
+    let e = s.open(&ch).await.unwrap_err();
+    assert!(e.to_string().contains("too long ago"), "outside the window: {e}");
+    let locked = Channel {
+        name: "Locked".into(),
+        locator: format!("{}/ch.ts", srv.url()),
+        catchup: "default".into(),
+        catchup_days: 1,
+        catchup_source: format!("{}/archive/locked.m3u8", srv.url()),
+        archive_start: start,
+        ..Channel::default()
+    };
+    let e = s.open(&locked).await.unwrap_err();
+    assert!(matches!(e, Error::Encrypted(_)), "an encrypted archive must be refused: {e}");
+    assert_eq!(asked.lock().unwrap().len(), 1, "the live address was asked for instead");
+}
+
+// A playlist from elsewhere can't send its archive home, any more than its live streams.
+// (TestArchiveFromElsewhereCantLeadHome; the name-resolving case needs a resolver override Go had and
+// is covered for names by `names_that_are_really_addresses` and the helper clients' resolver test.)
+#[tokio::test]
+async fn archive_from_elsewhere_cant_lead_home() {
+    let s = new_source("iptv", cfg("", &[("playlist", "https://iptv.example/list.m3u")]), Env::default()).unwrap();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+    for src in ["http://127.0.0.1:1/archive.ts", "file:///etc/passwd"] {
+        let ch = Channel {
+            name: "Ch".into(),
+            locator: "http://stream.example/live.ts".into(),
+            catchup: "default".into(),
+            catchup_days: 1,
+            catchup_source: src.into(),
+            archive_start: now - 3600,
+            ..Channel::default()
+        };
+        let e = s.open(&ch).await.unwrap_err();
+        assert!(!e.to_string().contains("could not be reached"), "{src}: {e}");
+    }
+}
+
 #[allow(dead_code)]
 fn _unused(_: HashMap<String, String>) {}

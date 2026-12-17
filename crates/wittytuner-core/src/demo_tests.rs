@@ -83,7 +83,8 @@ async fn demo_tuner_takes_a_free_port() {
     };
     let mut o = HashMap::new();
     let got = choose_demo_port(&mut o);
-    assert!(!got.is_empty() && got != DEMO_DEFAULT_PORT && o["port"] == got, "port {got:?}, options {o:?}");
+    // (Another test of this module may have a demo tuner on the usual port by now: then it is the answer.)
+    assert!(!got.is_empty() && o["port"] == got, "port {got:?}, options {o:?}");
     let d = demo_device(&o, &Env::default()).expect("the chosen port can't be used");
     d.release();
     // A port someone chose is theirs, busy or not.
@@ -288,7 +289,7 @@ async fn demo_tuner_end_to_end() {
     let Some(ff) = demo_ffmpeg() else { return };
     let env = env_with(&ff);
     let s =
-        crate::tuner::new_source("demo", Config { name: "Demo tuner".into(), options: opts(&[("port", "47691"), ("tuners", "1")]) }, env)
+        crate::tuner::new_source("demo", Config { name: "Demo tuner".into(), options: opts(&[("port", "47696"), ("tuners", "1")]) }, env)
             .unwrap();
     let list = s.channels().await.unwrap();
     assert_eq!(list.len(), patterns().len());

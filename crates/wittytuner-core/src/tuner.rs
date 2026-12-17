@@ -767,4 +767,50 @@ mod tests {
         assert_eq!(ChannelView::from_channel(7, 1, true, &ch).source_id, "7");
         assert_eq!(web_logo(" https://x/y.png "), "https://x/y.png");
     }
+
+    #[test]
+    fn encrypted_words_are_the_same_everywhere() {
+        let e = Error::Encrypted(EncryptedError { channel: "Chan".into(), why: "it says so".into() });
+        let m = e.to_string();
+        assert!(m.starts_with("Chan: Encrypted: can't be played here. The broadcaster protects this channel (it says so)."), "{m}");
+        assert!(m.ends_with("Nothing is wrong with your setup."));
+        assert!(
+            crate::error::is_encrypted(&e) && crate::error::is_encrypted(&Error::Scrambled) && !crate::error::is_encrypted(&Error::Busy)
+        );
+        let r = crate::error::refusal_message("X", Error::Scrambled);
+        assert!(matches!(r, Error::Encrypted(ref e) if e.why == crate::error::SCRAMBLED_REASON && e.channel == "X"));
+        assert!(Error::Encrypted(EncryptedError { channel: String::new(), why: String::new() }).to_string().starts_with("This channel: "));
+    }
+
+    #[test]
+    fn drivers_are_ranked_and_the_command_is_off_by_default() {
+        let list = drivers(&Env::default());
+        let rank_of = |d: &Driver| {
+            if d.planned {
+                2
+            } else if !d.available {
+                1
+            } else {
+                0
+            }
+        };
+        assert!(list.windows(2).all(|w| rank_of(&w[0]) <= rank_of(&w[1])));
+        let cmd = list.iter().find(|d| d.id == "command").unwrap();
+        assert!(!cmd.available && cmd.note.contains("WMS_TUNER_COMMANDS=1"));
+        assert!(new_source("nope", Config::default(), Env::default()).is_err());
+        assert!(new_source("bda", Config::default(), Env::default()).is_err());
+        assert_eq!(platform_names(&["darwin".into(), "windows".into()]).join(" or "), "macOS or Windows");
+    }
+
+    #[tokio::test]
+    async fn discovery_survives_a_finder_that_panics() {
+        let found = discover_with(
+            &Env::default(),
+            vec![|_| Box::pin(async { panic!("garbage on the network") }), |_| {
+                Box::pin(async { vec![Found { driver: "d".into(), name: "n".into(), ..Found::default() }] })
+            }],
+        )
+        .await;
+        assert_eq!(found.len(), 1);
+    }
 }

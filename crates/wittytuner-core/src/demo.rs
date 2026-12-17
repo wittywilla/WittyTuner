@@ -240,8 +240,8 @@ fn shared_programs() -> std::sync::MutexGuard<'static, Option<Arc<dyn Programs>>
 
 /// Says which FFmpeg (and how to start it) the demo tuner makes its channels with.
 pub fn set_demo_programs(programs: Arc<dyn Programs>) {
-    let mut p = shared_programs();
-    *p = Some(programs.clone());
+    *shared_programs() = Some(programs.clone());
+    // Never both locks at once: demo_device takes them the other way round.
     for d in devices().values() {
         d.state.lock().unwrap_or_else(|p| p.into_inner()).programs = Some(programs.clone());
     }
@@ -275,6 +275,7 @@ pub fn demo_device(o: &HashMap<String, String>, env: &Env) -> Result<Arc<DemoDev
         Some(n) if (1024..=65535).contains(&n) => {}
         _ => return Err(Error::msg("the demo tuner's port is a number from 1024 to 65535")),
     }
+    let programs = env_programs(env);
     let mut devs = devices();
     if let Some(d) = devs.get(&port) {
         let mut st = d.state.lock().unwrap_or_else(|p| p.into_inner());
@@ -296,7 +297,6 @@ pub fn demo_device(o: &HashMap<String, String>, env: &Env) -> Result<Arc<DemoDev
         UdpSocket::from_std(s).ok()
     });
     let (stop, rx) = watch::channel(false);
-    let programs = env_programs(env);
     let dev = Arc::new(DemoDev {
         port: port.clone(),
         state: Mutex::new(DevState { set, users: 1, programs: Some(programs), ..Default::default() }),

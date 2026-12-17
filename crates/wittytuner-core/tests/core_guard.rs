@@ -55,7 +55,6 @@ async fn every_driver_passes_the_guard() {
 }
 
 #[test]
-#[ignore = "needs every driver merged (network, satip, dvb, v4l2, capture, command, demo, backend, xtream): run it once the forks are merged"]
 fn drivers_describe_themselves() {
     let want =
         ["iptv", "stream", "network", "satip", "dvb", "v4l2", "dshow", "avfoundation", "bda", "backend", "command", "xtream", "demo"];
