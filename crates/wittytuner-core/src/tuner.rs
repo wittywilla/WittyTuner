@@ -261,6 +261,7 @@ pub struct Env {
 
 impl Default for Env {
     fn default() -> Self {
+        crate::tls::install();
         Env {
             http: reqwest::Client::builder().timeout(Duration::from_secs(20)).build().unwrap_or_default(),
             stream: reqwest::Client::new(),
@@ -631,26 +632,27 @@ pub fn web_logo(s: &str) -> String {
     if l.starts_with("http://") || l.starts_with("https://") { s.to_string() } else { String::new() }
 }
 
-/// A channel as the module layer shows it to the server and the settings page (what a tuner's stored
-/// channel looks like on the wire): the source's [`Channel`] plus what the host knows about it.
+/// A channel as the module layer shows it to WittyTV and the tuner pages (the `tv.tuner` contract's channel).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ChannelView {
-    /// The host's id for the channel.
+    /// This module's id for the channel, from 1.
     pub id: i64,
     /// The tuner it belongs to.
     #[serde(rename = "tunerId")]
     pub tuner_id: i64,
-    /// The channel's id as the server sees it: a whole number written as a string (`^[0-9]{1,18}$`), as
-    /// 0.9's integer source ids were. It is the host's `id` in decimal; the driver's own id is `key`.
+    /// The tuner's name as the owner set it (at most 100 characters).
+    #[serde(rename = "tunerName")]
+    pub tuner_name: String,
+    /// The tuner's driver kind, `^[a-z0-9]{1,32}$`.
+    pub driver: String,
+    /// The tuner (source) the channel belongs to, as a whole number written as a string (`^[0-9]{1,18}$`).
+    /// The guide keys on it: it is the tuner's id, not the channel's.
     #[serde(rename = "sourceId")]
     pub source_id: String,
-    /// The channel's id within its driver's source ([`Channel::id`]); any text.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub key: String,
-    /// What the viewer sees: the owner's choice, else the source's.
+    /// The channel number.
     pub number: String,
-    /// What the viewer sees: the owner's choice, else the source's.
+    /// The channel name.
     pub name: String,
     /// Its group.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -692,20 +694,32 @@ pub struct ChannelView {
     /// The XMLTV channel id.
     #[serde(rename = "epgId", skip_serializing_if = "String::is_empty")]
     pub epg_id: String,
+    /// Minutes the playlist moves this channel's guide by (omitted when 0, at most a day either way).
+    #[serde(rename = "guideShift", skip_serializing_if = "is_zero")]
+    pub guide_shift: i64,
     /// The source keeps this many days of what it showed.
     #[serde(rename = "catchupDays", skip_serializing_if = "is_zero")]
     pub catchup_days: i64,
     /// What the last check or tune found: `ok`, `failing`, or "" for not yet.
-    #[serde(skip_serializing_if = "String::is_empty")]
     pub health: String,
     /// Words about `health`.
     #[serde(rename = "healthMsg", skip_serializing_if = "String::is_empty")]
     pub health_msg: String,
 }
 
-/// A host channel id as a `sourceId`: a whole number as a string, `^[0-9]{1,18}$` (negative ids count as 0, huge ones are capped at 18 digits).
+/// A tuner id as a `sourceId`: a whole number as a string, `^[0-9]{1,18}$` (negative ids count as 0, huge ones are capped at 18 digits).
 pub fn source_id_of(id: i64) -> String {
     id.clamp(0, 999_999_999_999_999_999).to_string()
+}
+
+/// Cuts text to at most `n` characters.
+pub fn clip(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
+
+/// Whether a driver id fits `^[a-z0-9]{1,32}$`.
+pub fn is_driver_kind(s: &str) -> bool {
+    (1..=32).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
 }
 
 impl ChannelView {
@@ -720,13 +734,14 @@ impl ChannelView {
         }
     }
 
-    /// The view of a source's channel, as the host stores it under `tuner_id`.
-    pub fn from_channel(id: i64, tuner_id: i64, enabled: bool, ch: &Channel) -> Self {
+    /// The view of a source's channel, as stored under `id` for the tuner `tuner_id` (named `tuner_name`, of `driver`).
+    pub fn from_channel(id: i64, tuner_id: i64, tuner_name: &str, driver: &str, enabled: bool, ch: &Channel) -> Self {
         ChannelView {
             id,
             tuner_id,
-            source_id: source_id_of(id),
-            key: ch.id.clone(),
+            tuner_name: clip(tuner_name, 100),
+            driver: if is_driver_kind(driver) { driver.to_string() } else { "unknown".into() },
+            source_id: source_id_of(tuner_id),
             number: ch.number.clone(),
             name: ch.name.clone(),
             group: ch.group.clone(),
@@ -743,6 +758,7 @@ impl ChannelView {
             program: ch.program,
             enabled,
             epg_id: ch.epg_id.clone(),
+            guide_shift: ch.guide_shift.clamp(-1440, 1440),
             catchup_days: ch.catchup_days,
             health: String::new(),
             health_msg: String::new(),
@@ -755,17 +771,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn source_ids_are_whole_numbers() {
-        let ch = Channel { id: "tvg-abc".into(), logo: "ftp://x".into(), ..Channel::default() };
-        for id in [0, 1, 42, i64::MAX, -5] {
-            let v = ChannelView::from_channel(id, 3, true, &ch);
+    fn source_ids_are_the_tuners_whole_numbers() {
+        let ch = Channel { id: "tvg-abc".into(), logo: "ftp://x".into(), guide_shift: 5000, ..Channel::default() };
+        for tid in [0, 1, 42, i64::MAX, -5] {
+            let v = ChannelView::from_channel(9, tid, "Antenna", "dvb", true, &ch);
             let ok = !v.source_id.is_empty() && v.source_id.len() <= 18 && v.source_id.bytes().all(|b| b.is_ascii_digit());
             assert!(ok, "{}", v.source_id);
-            assert_eq!(v.key, "tvg-abc");
             assert_eq!(v.logo_url, "");
+            assert_eq!(v.guide_shift, 1440);
         }
-        assert_eq!(ChannelView::from_channel(7, 1, true, &ch).source_id, "7");
+        let v = ChannelView::from_channel(7, 3, &"x".repeat(300), "Bad Kind", true, &ch);
+        assert_eq!((v.source_id.as_str(), v.id, v.tuner_name.len(), v.driver.as_str()), ("3", 7, 100, "unknown"));
         assert_eq!(web_logo(" https://x/y.png "), "https://x/y.png");
+        let json = serde_json::to_value(ChannelView::from_channel(1, 1, "A", "dvb", true, &Channel::default())).unwrap();
+        assert!(json.get("guideShift").is_none());
     }
 
     #[test]

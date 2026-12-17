@@ -587,6 +587,7 @@ pub(crate) fn discovered_at(loc: &str, from: SocketAddr) -> Option<url::Url> {
 
 /// A client that doesn't follow redirects: a device may name itself and nothing else.
 pub(crate) fn no_redirect_client(timeout: Duration) -> reqwest::Client {
+    crate::tls::install();
     reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(timeout).build().unwrap_or_default()
 }
 

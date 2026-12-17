@@ -75,6 +75,7 @@ fn redirects(home: bool) -> Policy {
 /// A client that checks each connection. `timeout` is for the whole request (none for streams). With
 /// `redirect_by_hand` it follows no redirect itself: the caller does, and checks each.
 pub fn client(home: bool, timeout: Option<Duration>, redirect_by_hand: bool) -> reqwest::Client {
+    crate::tls::install();
     let mut b = reqwest::Client::builder()
         .dns_resolver(Arc::new(Filter { home }))
         .connect_timeout(CONNECT_TIMEOUT)

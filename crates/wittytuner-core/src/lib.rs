@@ -30,6 +30,7 @@ pub mod satip;
 pub mod scanmux;
 #[cfg(test)]
 pub(crate) mod testhttp;
+pub mod tls;
 pub mod tuner;
 pub mod v4l2;
 pub mod xmltv;
