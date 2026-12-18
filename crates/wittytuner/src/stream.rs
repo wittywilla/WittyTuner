@@ -24,9 +24,6 @@ use std::{
 use witty::web::Body;
 use wittytuner_core::{ByteStream, Channel, Recheck, Stream, error::is_encrypted, iptv::relay, mpegts::GuardHandle};
 
-/// This module's id, as its routes are reached.
-pub const MODULE_ID: &str = "wittytuner";
-
 /// How long a stream the host never fetched is held.
 const UNTAKEN: Duration = Duration::from_secs(90);
 /// How long a ticket lasts: a stream lasts as long as someone reads it, and this is only how long the first read may wait.
@@ -52,6 +49,15 @@ pub struct Opened {
     pub(crate) held: Held,
 }
 
+/// A slot's id: unique by its counter, and not guessable, so a slot can't be named by anyone the host
+/// didn't hand it to. The ticket is what guards the stream; this only keeps a guess from finding one.
+pub(crate) fn slot_id(n: u64) -> String {
+    let mut b = [0u8; 8];
+    // Without the system's randomness the counter alone still keeps slots apart.
+    let _ = getrandom::fill(&mut b);
+    format!("s{n}-{}", b.iter().map(|x| format!("{x:02x}")).collect::<String>())
+}
+
 /// What `tv.tuner` `open` answers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OpenAnswer {
@@ -59,8 +65,9 @@ pub struct OpenAnswer {
     pub slot: String,
     /// The channel that opened: a backup, perhaps.
     pub channel: i64,
-    /// An MPEG-TS route with a ticket.
-    pub url: String,
+    /// The stream's route under this module, with a one-use ticket: `/stream/<slot>?ticket=...`. The host
+    /// reads it for its transcoder (source feature `tv.tuner`); it is never a device or provider address.
+    pub path: String,
     /// Inspected on opening and found clear.
     #[serde(skip_serializing_if = "std::ops::Not::not", default)]
     pub verified: bool,
@@ -248,7 +255,7 @@ impl Manager {
             got = found.map(Ok).unwrap_or(Err(first));
         }
         let o = got?;
-        let id = format!("s{}", self.seq.fetch_add(1, Ordering::Relaxed));
+        let id = slot_id(self.seq.fetch_add(1, Ordering::Relaxed));
         let query = match self.host.ticket(&format!("/stream/{id}"), TICKET_TTL).await {
             Ok(q) => q,
             Err(e) => return Err(Fail::bad(e)),
@@ -256,7 +263,7 @@ impl Manager {
         let ans = OpenAnswer {
             slot: id.clone(),
             channel: o.chan.id,
-            url: format!("/api/modules/{MODULE_ID}/stream/{id}?{query}"),
+            path: format!("/stream/{id}?{query}"),
             verified: o.stream.verified,
             recheck: o.stream.recheck.is_some(),
             home: o.home,

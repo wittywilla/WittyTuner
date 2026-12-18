@@ -207,7 +207,7 @@
         "required": [
           "slot",
           "channel",
-          "url"
+          "path"
         ],
         "properties": {
           "slot": {
@@ -216,8 +216,11 @@
           "channel": {
             "type": "integer"
           },
-          "url": {
-            "type": "string"
+          "path": {
+            "type": "string",
+            "pattern": "^/",
+            "maxLength": 512,
+            "description": "The stream's route under the providing module, with a one-use ticket; for the host transcoder (source feature tv.tuner). Never a device or provider address."
           },
           "verified": {
             "type": "boolean",

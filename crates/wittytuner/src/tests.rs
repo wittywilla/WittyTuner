@@ -797,3 +797,31 @@ async fn the_pages_sources_commands_and_routes_agree_and_every_icon_exists() {
         assert!(pages.contains(&p), "{p}");
     }
 }
+
+/// `open` hands back the stream's route under this module with the host's ticket: never a full address and
+/// never the module's place in the host, which the host works out from the feature itself. Slots can't be guessed.
+#[test]
+fn an_open_answer_is_a_route_with_a_ticket_and_slots_cant_be_guessed() {
+    let a = crate::stream::slot_id(1);
+    let b = crate::stream::slot_id(2);
+    assert!(a.starts_with("s1-") && b.starts_with("s2-"), "{a} {b}");
+    assert_ne!(a[3..], b[3..], "each slot gets its own random part");
+    assert_eq!(a.len(), "s1-".len() + 16);
+    let ans = crate::stream::OpenAnswer {
+        slot: a.clone(),
+        channel: 7,
+        path: format!("/stream/{a}?ticket=abc"),
+        verified: true,
+        recheck: false,
+        home: true,
+    };
+    let v = serde_json::to_value(&ans).unwrap();
+    valid(&contract(), "open", "response", &v);
+    assert!(v.get("url").is_none(), "no full address any more");
+    let p = v["path"].as_str().unwrap();
+    assert!(p.starts_with("/stream/") && p.contains("?ticket=") && !p.contains("/api/"), "{p}");
+    let mut long = v.clone();
+    long["path"] = json!(format!("/{}", "x".repeat(600)));
+    let validator = jsonschema::validator_for(&schema_of(&contract(), "open", "response")).unwrap();
+    assert!(!validator.is_valid(&long), "a path is at most 512 characters");
+}
