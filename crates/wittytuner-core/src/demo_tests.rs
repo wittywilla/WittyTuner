@@ -229,7 +229,8 @@ async fn stream_without_ffmpeg_says_so() {
     // set_demo_programs from another test may have given it one: only an unset device is checked.
     if shared_programs().is_none() {
         let r = client().get(format!("{}/auto/v1", dev.base())).send().await.unwrap();
-        assert_eq!(r.status(), 503);
+        // Another test may set them between the look above and the request: then nothing is checked.
+        assert!(r.status() == 503 || shared_programs().is_some(), "{}", r.status());
     }
     dev.release();
 }

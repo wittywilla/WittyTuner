@@ -2556,7 +2556,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 [[package]]
 name = "witty"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=a51428842e4bfe7954680f2e6d7b0afd398547dd#a51428842e4bfe7954680f2e6d7b0afd398547dd"
+source = "git+https://github.com/wittywilla/WittyModule?rev=367664da8f44bd17abef7a02647db4cdbe39bed9#367664da8f44bd17abef7a02647db4cdbe39bed9"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2574,7 +2574,7 @@ dependencies = [
 [[package]]
 name = "witty-api"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=a51428842e4bfe7954680f2e6d7b0afd398547dd#a51428842e4bfe7954680f2e6d7b0afd398547dd"
+source = "git+https://github.com/wittywilla/WittyModule?rev=367664da8f44bd17abef7a02647db4cdbe39bed9#367664da8f44bd17abef7a02647db4cdbe39bed9"
 dependencies = [
  "axum",
  "http-body-util",
