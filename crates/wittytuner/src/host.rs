@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use witty::{
     Problem,
-    host::{EmitEvent, HostClient, TicketRequest},
+    host::{EmitEvent, HostClient},
 };
 
 /// One channel id of the guide, as `tv.guide.ingest` `ids` lists it.
@@ -76,8 +76,6 @@ pub trait Host: Send + Sync {
     async fn guide_put(&self, source: &str, part: u32, last: bool, xmltv: &str) -> Result<PutAnswer, String>;
     /// A source's guide goes.
     async fn guide_forget(&self, source: &str) -> Result<(), String>;
-    /// A one-use ticket for a prefix of the module's routes: the bare ticket, not a query.
-    async fn ticket(&self, path: &str, ttl: i64) -> Result<String, String>;
     /// Says the channels changed, for whoever listens.
     async fn channels_changed(&self);
     /// The programs.
@@ -109,11 +107,6 @@ impl Host for CxHost {
 
     async fn guide_forget(&self, source: &str) -> Result<(), String> {
         self.0.call_feature("tv.guide.ingest", "forget", &json!({"source": source})).await.map(drop).map_err(|p| words(&p))
-    }
-
-    async fn ticket(&self, path: &str, ttl: i64) -> Result<String, String> {
-        let t = self.0.create_ticket(&TicketRequest { path: path.into(), ttl, person: None }).await.map_err(|p| words(&p))?;
-        Ok(t.ticket)
     }
 
     async fn channels_changed(&self) {
@@ -181,12 +174,6 @@ impl Host for LiveHost {
     async fn guide_forget(&self, source: &str) -> Result<(), String> {
         match self.get() {
             Some(h) => h.guide_forget(source).await,
-            None => Err(NO_HOST.into()),
-        }
-    }
-    async fn ticket(&self, path: &str, ttl: i64) -> Result<String, String> {
-        match self.get() {
-            Some(h) => h.ticket(path, ttl).await,
             None => Err(NO_HOST.into()),
         }
     }

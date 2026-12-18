@@ -1444,8 +1444,8 @@
     "/stream/{slot}": {
       "get": {
         "operationId": "tunerStream",
-        "summary": "The opened channel as MPEG-TS, once. Reached with the ticket tv.tuner open gives.",
-        "x-witty-auth": "ticket",
+        "summary": "The opened channel as MPEG-TS, once. Only the host reads it, for the route tv.tuner open gives.",
+        "x-witty-auth": "host",
         "parameters": [
           {
             "name": "slot",

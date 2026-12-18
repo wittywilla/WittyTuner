@@ -207,8 +207,7 @@
         "required": [
           "slot",
           "channel",
-          "route",
-          "ticket"
+          "route"
         ],
         "properties": {
           "slot": {
@@ -219,15 +218,9 @@
           },
           "route": {
             "type": "string",
-            "pattern": "^/",
-            "maxLength": 256,
-            "description": "The stream's route under the providing module, without a query, such as /stream/<slot>; the host transcoder reads it (source feature tv.tuner). Never a device or provider address."
-          },
-          "ticket": {
-            "type": "string",
-            "minLength": 1,
+            "pattern": "^/[^?#]*$",
             "maxLength": 512,
-            "description": "A host ticket the provider asked for, scoped to the route, used once and soon gone; the host passes it on its read."
+            "description": "The stream's route under the providing module, such as /stream/<slot>: no query and no \"..\"; marked x-witty-auth host, so only the host transcoder reads it (source feature tv.tuner). Never a device or provider address."
           },
           "verified": {
             "type": "boolean",

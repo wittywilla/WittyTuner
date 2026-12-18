@@ -41,9 +41,6 @@ impl Host for Fake {
         self.forgotten.lock().unwrap().push(source.into());
         Ok(())
     }
-    async fn ticket(&self, path: &str, _ttl: i64) -> Result<String, String> {
-        Ok(format!("t-{}", path.len()))
-    }
     async fn channels_changed(&self) {
         *self.changed.lock().unwrap() += 1;
     }
@@ -798,10 +795,10 @@ async fn the_pages_sources_commands_and_routes_agree_and_every_icon_exists() {
     }
 }
 
-/// `open` hands back the stream's route under this module with the host's ticket: never a full address and
-/// never the module's place in the host, which the host works out from the feature itself. Slots can't be guessed.
+/// `open` hands back only the stream's route under this module, no ticket, never a full address and never the
+/// module's place in the host: the route is host-only, so the host reads it with its own say-so. Slots can't be guessed.
 #[test]
-fn an_open_answer_is_a_route_and_a_ticket_and_slots_cant_be_guessed() {
+fn an_open_answer_is_only_a_route_and_slots_cant_be_guessed() {
     let a = crate::stream::slot_id(1);
     let b = crate::stream::slot_id(2);
     assert!(a.starts_with("s1-") && b.starts_with("s2-"), "{a} {b}");
@@ -811,20 +808,38 @@ fn an_open_answer_is_a_route_and_a_ticket_and_slots_cant_be_guessed() {
         slot: a.clone(),
         channel: 7,
         route: format!("/stream/{a}"),
-        ticket: "t-1".into(),
         verified: true,
         recheck: false,
         home: true,
     };
     let v = serde_json::to_value(&ans).unwrap();
     valid(&contract(), "open", "response", &v);
+    assert!(v.get("ticket").is_none(), "the host reads the route itself: no ticket");
     assert!(v.get("url").is_none() && v.get("path").is_none(), "no full address any more");
     let p = v["route"].as_str().unwrap();
     assert!(p.starts_with("/stream/") && !p.contains('?') && !p.contains("/api/"), "{p}");
     let validator = jsonschema::validator_for(&schema_of(&contract(), "open", "response")).unwrap();
-    for (field, bad) in [("route", json!(format!("/{}", "x".repeat(300)))), ("route", json!("stream/s1")), ("ticket", json!(""))] {
+    let with_query = format!("/stream/{a}?token=1");
+    for (field, bad) in [
+        ("route", json!(format!("/{}", "x".repeat(600)))),
+        ("route", json!("stream/s1")),
+        ("route", json!(with_query)),
+        ("route", json!(format!("/stream/{a}#top"))),
+    ] {
         let mut w = v.clone();
         w[field] = bad.clone();
         assert!(!validator.is_valid(&w), "{field} = {bad} is refused");
     }
+    let mut w = v.clone();
+    w.as_object_mut().unwrap().remove("route");
+    assert!(!validator.is_valid(&w), "the route is required");
+}
+
+/// Only the host reads the stream: apps and tickets get nothing from it.
+#[test]
+fn the_stream_route_is_host_only() {
+    let api: Value = serde_json::from_str(include_str!("../../../api.json")).unwrap();
+    let op = &api["paths"]["/stream/{slot}"]["get"];
+    assert_eq!(op["x-witty-auth"], "host");
+    assert!(!op.to_string().to_lowercase().contains("ticket"), "no ticket anywhere on the operation");
 }

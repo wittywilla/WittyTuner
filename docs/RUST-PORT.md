@@ -10,13 +10,13 @@ sound, touches a real tuner or a media folder, or uses port 9797.
 | Part | File | What it does |
 |---|---|---|
 | Storage | `store.rs` | Atomic JSON files in the data folder (`state.json`, `channels-<tuner>.json`), debounced; no database. |
-| Server | `host.rs` | The `Host` trait: `tv.guide.ingest` (`ids`, `put`, `forget`), tickets, the `channels-changed` event, tools, settings. `LiveHost` keeps the latest call's client for work that outlives a call. |
+| Server | `host.rs` | The `Host` trait: `tv.guide.ingest` (`ids`, `put`, `forget`), the `channels-changed` event, tools, settings. `LiveHost` keeps the latest call's client for work that outlives a call. |
 | Tuners | `manager.rs` | Add, change, remove, refresh, scans, discovery; channels re-keyed by name and group; vanished channels kept hidden for 7 days. |
 | Streams | `stream.rs` | `open` within each tuner's limit with backups, slots, `release`, `recheck`, `note`, `status`; every stream is raw MPEG-TS (a stream FFmpeg would open is copied to MPEG-TS first). |
 | Checks | `health.rs`, `check.rs` | Channel health (2 workers, never the last tuner), source checks, the 8 s channel test, the doctor check. |
 | Guide | `guide.rs` | Reads XMLTV (plain or gzip) as it arrives, sends it to WittyTV in parts of at most 900 000 bytes, matches channels by id, name and call sign, remembers hand-made matches. |
 | `tv.tuner` | `feature.rs` | The six calls of `features/tv.tuner.json`, which is also shipped as the module's contract. |
-| Routes | `routes.rs`, `api.json` | The module's own routes; `/stream/{slot}` is reached with the host's ticket. |
+| Routes | `routes.rs`, `api.json` | The module's own routes; `/stream/{slot}` is host-only (`x-witty-auth: host`): apps and tickets get 404 WM3007. |
 | Screens | `sources.rs`, `screens.json` | SDUI 9 pages and commands, drawn the same on every app. |
 
 Rules held everywhere: `sourceId` is the tuner's id as a whole number in text; channels carry `tunerName`, `driver` and
@@ -60,8 +60,8 @@ minutes, which reads only the sources due (default every 12 hours).
 | TUN-030 setup step | partial | The step (`extends.setup`) opens `wittytuner-setup`, a six-page wizard (below), and **skipping** works: a button runs the catalogue's `setup.skip` (`the_pages_sources_commands_and_routes_agree_and_every_icon_exists`). SDK gap: no Host call and no catalogue command marks a step **done** (at the pinned rev and at `sdk/witty-0.10` 32e077c, `setup.skip` is the only setup command). The last page's Finish runs `setup.skip`, so a finished setup is recorded as put off. |
 | TUN-031 channels | done | `a_tuner_is_added_and_its_channels_answer_the_contract` validates against the contract. |
 | BIM-134 clear alternatives | done | `clearAlternatives` on `tv.tuner` `channels` (`alternatives.rs`): channels that are encrypted or would play without sound (AC-4) list up to 8 same-station channels known clear, ranked call sign, the same over-the-air number (5.1 = 5-1; another programme such as 5.2 never counts), name; then healthy first; then ATSC 1.0 first. Tests `an_encrypted_atsc3_channel_gets_its_atsc1_twin`, `a_channel_with_unplayable_sound_gets_one`, `what_is_not_known_to_play_clear_is_never_offered`, `ranking_is_station_then_health_then_atsc1`, `at_most_eight_and_none_when_empty`, `another_programme_of_the_station_is_not_an_alternative`, `clear_alternatives_answer_the_contract`. Silent means AC-4 audio; the module cannot see the server's decoders or a run's findings. |
-| TUN-032 open | partial | Refusals and backups proven (`refused_opens_say_why_without_addresses`); a stream that plays needs a real source or FFmpeg. |
-| TUN-033 stream | partial | `GET /stream/{slot}` (ticket auth); a body once, release on end. Unproven against a host. |
+| TUN-032 open | partial | Refusals and backups proven (`refused_opens_say_why_without_addresses`); the answer is the route alone, no ticket, query refused by the schema (`an_open_answer_is_only_a_route_and_slots_cant_be_guessed`); a stream that plays needs a real source or FFmpeg. |
+| TUN-033 stream | partial | `GET /stream/{slot}` host-only (`the_stream_route_is_host_only`); a body once, release on end. Unproven against a host: no witty-host read test yet, as `witty-host` is not a dependency of this crate. |
 | TUN-034 release | done | `release` drops the slot (frees the tuner); contract shape. |
 | TUN-035 recheck | partial | Wired to the driver's `recheck`; needs a real HLS/key stream. |
 | TUN-036 note | done | `refused_opens_say_why_without_addresses` (encrypted then clear). |
@@ -113,7 +113,7 @@ Linux only; capture cards and network tuners are the Windows kinds. Not yet run 
 ## Unproven (needs real hardware or services)
 
 DVB, SAT>IP and network tuner scans and streams; an IPTV provider; a real stream through `open` and `/stream/{slot}`;
-the host's ticket handling of a streamed answer; the channel test and the health workers against a live signal.
+the host's own read of the stream route; the channel test and the health workers against a live signal.
 
 ## Check results (last run)
 

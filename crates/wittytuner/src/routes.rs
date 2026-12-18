@@ -2,7 +2,7 @@
 // Copyright (C) 2026 WittyWilla and contributors
 
 //! The module's own routes (api.json): what the tuner pages and the setup call as the person looking.
-//! Adding and changing tuners is for administrators; the stream route is reached with the host's ticket.
+//! Adding and changing tuners is for administrators; the stream route is host-only.
 
 use crate::{
     fail::Fail,
@@ -332,7 +332,7 @@ async fn set_match(cx: Cx, Path(id): Path<i64>, Json(b): Json<Pick>) -> Reply {
     done()
 }
 
-/// The stream of an opened channel: reached with the host's ticket, once.
+/// The stream of an opened channel: host-only, read once.
 async fn stream(Path(slot): Path<String>) -> Result<Response, Problem> {
     let a = app(None)?;
     let body: Body = a.stream_body(&slot)?;

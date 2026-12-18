@@ -2,7 +2,7 @@
 // Copyright (C) 2026 WittyWilla and contributors
 
 //! Opening channels, within each tuner's limit. WittyTV asks for a channel through `tv.tuner` `open`, and gets
-//! back an MPEG-TS route with a ticket (`GET /stream/{slot}`) that the host's transcoder reads, once. The host
+//! back an MPEG-TS route (`GET /stream/{slot}`, host-only) that the host's transcoder reads, once. The host
 //! watches every stream itself: it only believes what its own guard sees, so nothing here says a channel is clear.
 //! A stream that FFmpeg would have to open itself is brought to MPEG-TS by a copy through the host's FFmpeg
 //! (nothing is converted), so every stream the module gives is raw MPEG-TS.
@@ -26,8 +26,6 @@ use wittytuner_core::{ByteStream, Channel, Recheck, Stream, error::is_encrypted,
 
 /// How long a stream the host never fetched is held.
 const UNTAKEN: Duration = Duration::from_secs(90);
-/// How long a ticket lasts: a stream lasts as long as someone reads it, and this is only how long the first read may wait.
-const TICKET_TTL: i64 = 600;
 
 /// A stream the host holds, from its opening to its release.
 pub struct Slot {
@@ -50,7 +48,7 @@ pub struct Opened {
 }
 
 /// A slot's id: unique by its counter, and not guessable, so a slot can't be named by anyone the host
-/// didn't hand it to. The ticket is what guards the stream; this only keeps a guess from finding one.
+/// didn't hand it to. The route is host-only (`x-witty-auth: host`); this only keeps a guess from finding a slot.
 pub(crate) fn slot_id(n: u64) -> String {
     let mut b = [0u8; 8];
     // Without the system's randomness the counter alone still keeps slots apart.
@@ -68,8 +66,6 @@ pub struct OpenAnswer {
     /// The stream's route under this module, `/stream/<slot>`, with no query. The host reads it for its
     /// transcoder (source feature `tv.tuner`); it is never a device or provider address.
     pub route: String,
-    /// The one-use ticket the host reads the route with.
-    pub ticket: String,
     /// Inspected on opening and found clear.
     #[serde(skip_serializing_if = "std::ops::Not::not", default)]
     pub verified: bool,
@@ -258,15 +254,10 @@ impl Manager {
         }
         let o = got?;
         let id = slot_id(self.seq.fetch_add(1, Ordering::Relaxed));
-        let ticket = match self.host.ticket(&format!("/stream/{id}"), TICKET_TTL).await {
-            Ok(q) => q,
-            Err(e) => return Err(Fail::bad(e)),
-        };
         let ans = OpenAnswer {
             slot: id.clone(),
             channel: o.chan.id,
             route: format!("/stream/{id}"),
-            ticket,
             verified: o.stream.verified,
             recheck: o.stream.recheck.is_some(),
             home: o.home,
