@@ -76,7 +76,7 @@ pub trait Host: Send + Sync {
     async fn guide_put(&self, source: &str, part: u32, last: bool, xmltv: &str) -> Result<PutAnswer, String>;
     /// A source's guide goes.
     async fn guide_forget(&self, source: &str) -> Result<(), String>;
-    /// A ticket for a prefix of the module's routes, as `ticket=...`.
+    /// A one-use ticket for a prefix of the module's routes: the bare ticket, not a query.
     async fn ticket(&self, path: &str, ttl: i64) -> Result<String, String>;
     /// Says the channels changed, for whoever listens.
     async fn channels_changed(&self);
@@ -113,7 +113,7 @@ impl Host for CxHost {
 
     async fn ticket(&self, path: &str, ttl: i64) -> Result<String, String> {
         let t = self.0.create_ticket(&TicketRequest { path: path.into(), ttl, person: None }).await.map_err(|p| words(&p))?;
-        Ok(t.query)
+        Ok(t.ticket)
     }
 
     async fn channels_changed(&self) {

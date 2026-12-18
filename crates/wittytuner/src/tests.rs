@@ -42,7 +42,7 @@ impl Host for Fake {
         Ok(())
     }
     async fn ticket(&self, path: &str, _ttl: i64) -> Result<String, String> {
-        Ok(format!("ticket=abc&path={path}"))
+        Ok(format!("t-{}", path.len()))
     }
     async fn channels_changed(&self) {
         *self.changed.lock().unwrap() += 1;
@@ -801,7 +801,7 @@ async fn the_pages_sources_commands_and_routes_agree_and_every_icon_exists() {
 /// `open` hands back the stream's route under this module with the host's ticket: never a full address and
 /// never the module's place in the host, which the host works out from the feature itself. Slots can't be guessed.
 #[test]
-fn an_open_answer_is_a_route_with_a_ticket_and_slots_cant_be_guessed() {
+fn an_open_answer_is_a_route_and_a_ticket_and_slots_cant_be_guessed() {
     let a = crate::stream::slot_id(1);
     let b = crate::stream::slot_id(2);
     assert!(a.starts_with("s1-") && b.starts_with("s2-"), "{a} {b}");
@@ -810,18 +810,21 @@ fn an_open_answer_is_a_route_with_a_ticket_and_slots_cant_be_guessed() {
     let ans = crate::stream::OpenAnswer {
         slot: a.clone(),
         channel: 7,
-        path: format!("/stream/{a}?ticket=abc"),
+        route: format!("/stream/{a}"),
+        ticket: "t-1".into(),
         verified: true,
         recheck: false,
         home: true,
     };
     let v = serde_json::to_value(&ans).unwrap();
     valid(&contract(), "open", "response", &v);
-    assert!(v.get("url").is_none(), "no full address any more");
-    let p = v["path"].as_str().unwrap();
-    assert!(p.starts_with("/stream/") && p.contains("?ticket=") && !p.contains("/api/"), "{p}");
-    let mut long = v.clone();
-    long["path"] = json!(format!("/{}", "x".repeat(600)));
+    assert!(v.get("url").is_none() && v.get("path").is_none(), "no full address any more");
+    let p = v["route"].as_str().unwrap();
+    assert!(p.starts_with("/stream/") && !p.contains('?') && !p.contains("/api/"), "{p}");
     let validator = jsonschema::validator_for(&schema_of(&contract(), "open", "response")).unwrap();
-    assert!(!validator.is_valid(&long), "a path is at most 512 characters");
+    for (field, bad) in [("route", json!(format!("/{}", "x".repeat(300)))), ("route", json!("stream/s1")), ("ticket", json!(""))] {
+        let mut w = v.clone();
+        w[field] = bad.clone();
+        assert!(!validator.is_valid(&w), "{field} = {bad} is refused");
+    }
 }

@@ -207,7 +207,8 @@
         "required": [
           "slot",
           "channel",
-          "path"
+          "route",
+          "ticket"
         ],
         "properties": {
           "slot": {
@@ -216,11 +217,17 @@
           "channel": {
             "type": "integer"
           },
-          "path": {
+          "route": {
             "type": "string",
             "pattern": "^/",
+            "maxLength": 256,
+            "description": "The stream's route under the providing module, without a query, such as /stream/<slot>; the host transcoder reads it (source feature tv.tuner). Never a device or provider address."
+          },
+          "ticket": {
+            "type": "string",
+            "minLength": 1,
             "maxLength": 512,
-            "description": "The stream's route under the providing module, with a one-use ticket; for the host transcoder (source feature tv.tuner). Never a device or provider address."
+            "description": "A host ticket the provider asked for, scoped to the route, used once and soon gone; the host passes it on its read."
           },
           "verified": {
             "type": "boolean",

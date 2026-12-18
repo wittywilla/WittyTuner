@@ -65,9 +65,11 @@ pub struct OpenAnswer {
     pub slot: String,
     /// The channel that opened: a backup, perhaps.
     pub channel: i64,
-    /// The stream's route under this module, with a one-use ticket: `/stream/<slot>?ticket=...`. The host
-    /// reads it for its transcoder (source feature `tv.tuner`); it is never a device or provider address.
-    pub path: String,
+    /// The stream's route under this module, `/stream/<slot>`, with no query. The host reads it for its
+    /// transcoder (source feature `tv.tuner`); it is never a device or provider address.
+    pub route: String,
+    /// The one-use ticket the host reads the route with.
+    pub ticket: String,
     /// Inspected on opening and found clear.
     #[serde(skip_serializing_if = "std::ops::Not::not", default)]
     pub verified: bool,
@@ -256,14 +258,15 @@ impl Manager {
         }
         let o = got?;
         let id = slot_id(self.seq.fetch_add(1, Ordering::Relaxed));
-        let query = match self.host.ticket(&format!("/stream/{id}"), TICKET_TTL).await {
+        let ticket = match self.host.ticket(&format!("/stream/{id}"), TICKET_TTL).await {
             Ok(q) => q,
             Err(e) => return Err(Fail::bad(e)),
         };
         let ans = OpenAnswer {
             slot: id.clone(),
             channel: o.chan.id,
-            path: format!("/stream/{id}?{query}"),
+            route: format!("/stream/{id}"),
+            ticket,
             verified: o.stream.verified,
             recheck: o.stream.recheck.is_some(),
             home: o.home,
