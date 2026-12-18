@@ -85,6 +85,15 @@ impl Rig {
         p.to_string_lossy().into_owned()
     }
 
+    /// Sets what a check found for one channel, as the health workers would.
+    fn store_health(&self, channel: i64, health: &str) {
+        self.m.store.change(|_, ch, _| {
+            for c in ch.values_mut().flatten().filter(|c| c.id == channel) {
+                c.health = health.into();
+            }
+        });
+    }
+
     async fn tuner(&self) -> i64 {
         let p = self.file("list.m3u", PLAYLIST);
         let o = BTreeMap::from([("playlist".to_string(), p)]);
@@ -490,4 +499,282 @@ async fn hiding_and_showing_channels_and_the_doctor() {
     r.m.health.lock().unwrap().insert(id, crate::health::HealthState { done: 3, total: 3, failing: 3, ..Default::default() });
     let d = r.m.doctor();
     assert!(!d.ok && d.fix.is_some() && !d.detail.unwrap().contains("192.0.2"));
+}
+
+const MIXED: &str = "#EXTM3U\n\
+#EXTINF:-1 tvg-chno=\"1\" tvg-country=\"US\" tvg-language=\"en\" group-title=\"News\",Alpha News\nhttp://192.0.2.20/a.ts\n\
+#EXTINF:-1 tvg-chno=\"2\" tvg-country=\"US\" tvg-language=\"es\" group-title=\"News\",Beta Noticias\nhttp://192.0.2.20/b.ts\n\
+#EXTINF:-1 tvg-chno=\"3\" tvg-country=\"DE\" tvg-language=\"de\" group-title=\"Sport\",Gamma Sport\nhttp://192.0.2.20/c.ts\n\
+#EXTINF:-1 tvg-chno=\"4\" group-title=\"Sport\",Delta Sport\nhttp://192.0.2.20/d.ts\n";
+
+async fn mixed(r: &Rig) -> i64 {
+    let p = r.file("mixed.m3u", MIXED);
+    r.m.create("iptv", "Mixed", BTreeMap::from([("playlist".to_string(), p)]), true, 0).await.unwrap().id
+}
+
+fn req(params: &[(&str, Value)]) -> witty::module::SourceRequest {
+    witty::module::SourceRequest { params: params.iter().map(|(k, v)| ((*k).to_string(), v.clone())).collect(), ..Default::default() }
+}
+
+async fn rows_of(r: &Rig, source: &str, rq: &witty::module::SourceRequest) -> Vec<Value> {
+    rows_of2(&r.m, source, rq).await
+}
+
+async fn rows_of2(m: &Manager, source: &str, rq: &witty::module::SourceRequest) -> Vec<Value> {
+    m.rows(source, rq).await.into_iter().map(|r| json!(r)).collect()
+}
+
+fn titles(rows: &[Value]) -> Vec<String> {
+    rows.iter().map(|r| r["title"].as_str().unwrap().to_owned()).collect()
+}
+
+#[test]
+fn a_filter_reads_back_what_it_wrote() {
+    use crate::admin::Filter;
+    let f = Filter { group: "Sport & Music".into(), country: "US".into(), language: String::new() };
+    assert_eq!(Filter::parse(&f.encode()), f);
+    assert_eq!(f.encode(), "group=Sport%20%26%20Music&country=US");
+    assert!(Filter::parse("").is_empty() && Filter::parse("nonsense&=&x=1").is_empty());
+    assert_eq!(Filter::parse("group=%E2%82%AC").group, "\u{20ac}");
+    assert_eq!(Filter::parse("group=100%").group, "100%", "a stray percent is kept, never a panic");
+}
+
+#[tokio::test]
+async fn channels_are_filtered_by_group_country_and_language_on_the_server() {
+    let r = rig();
+    let id = mixed(&r).await;
+    let ask = |extra: &[(&str, Value)]| {
+        let mut p = vec![("tuner", json!(id))];
+        p.extend(extra.iter().map(|(k, v)| (*k, v.clone())));
+        let rq = req(&p);
+        let m = r.m.clone();
+        async move { titles(&rows_of2(&m, sources::CHANNELS, &rq).await) }
+    };
+    assert_eq!(ask(&[]).await.len(), 4);
+    assert_eq!(ask(&[("group", json!("news"))]).await.len(), 2, "case is not told apart");
+    assert_eq!(ask(&[("country", json!("US"))]).await.len(), 2);
+    assert_eq!(ask(&[("language", json!("de"))]).await, ["3 Gamma Sport"]);
+    assert_eq!(ask(&[("group", json!("News")), ("language", json!("es"))]).await, ["2 Beta Noticias"]);
+    assert_eq!(ask(&[("filter", json!("group=Sport&country=DE"))]).await, ["3 Gamma Sport"]);
+    assert_eq!(ask(&[("group", json!("Sport")), ("q", json!("delta"))]).await, ["4 Delta Sport"], "beside the name search");
+    assert!(ask(&[("group", json!("News")), ("country", json!("DE"))]).await.is_empty());
+}
+
+#[tokio::test]
+async fn filter_rows_offer_only_what_the_channels_have_and_lead_back_to_the_tuner() {
+    let r = rig();
+    let id = mixed(&r).await;
+    let rows = rows_of(&r, sources::FILTERS, &req(&[("tuner", json!(id))])).await;
+    assert_eq!(titles(&rows), ["Group", "Country", "Language"]);
+    assert_eq!(rows[0]["subtitle"], "2 choices");
+    assert!(rows[0]["route"].as_str().unwrap().starts_with("/page/wittytuner-filter?item="));
+    // The group choices count what the other filters let through, and lead to the tuner page narrowed.
+    let g = rows_of(&r, sources::FACET, &req(&[("tuner", json!(id)), ("facet", json!("Group")), ("filter", json!("country=US"))])).await;
+    assert_eq!(titles(&g), ["Any group", "News"], "Sport has no US channel, so it isn't offered");
+    assert_eq!(g[1]["subtitle"], "2 channels");
+    let route = g[1]["route"].as_str().unwrap();
+    assert!(route.starts_with("/page/wittytuner-tuner?item=") && route.contains("&of=group%3DNews%26country%3DUS"), "{route}");
+    // Chosen is marked, and clearing the filter is offered.
+    let g = rows_of(&r, sources::FACET, &req(&[("tuner", json!(id)), ("facet", json!("group")), ("filter", json!("group=News"))])).await;
+    assert_eq!(g[0]["trailing"], Value::Null);
+    assert_eq!(g[1]["trailing"], "Chosen");
+    let rows = rows_of(&r, sources::FILTERS, &req(&[("tuner", json!(id)), ("filter", json!("group=News"))])).await;
+    assert_eq!(rows[0]["trailing"], "News");
+    assert_eq!(rows.last().unwrap()["title"], "Show every channel again");
+    assert_eq!(rows.last().unwrap()["subtitle"], "2 of 4 match now");
+    // Nothing to choose from: no filters at all. A facet that isn't one gives nothing.
+    let none = r.tuner().await;
+    let rows = rows_of(&r, sources::FILTERS, &req(&[("tuner", json!(none))])).await;
+    assert_eq!(titles(&rows), ["Group"]);
+    assert!(rows_of(&r, sources::FACET, &req(&[("tuner", json!(id)), ("facet", json!("nonsense"))])).await.is_empty());
+}
+
+#[tokio::test]
+async fn the_overview_counts_tuners_channels_health_and_the_guide() {
+    let r = rig();
+    assert_eq!(r.m.overview().await, crate::admin::Overview::default());
+    let id = mixed(&r).await;
+    let rows = r.m.channel_rows(id).unwrap();
+    r.m.set_enabled(&[rows[3].view.id], false);
+    r.store_health(rows[0].view.id, "ok");
+    r.store_health(rows[1].view.id, "failing");
+    let o = r.m.overview().await;
+    assert_eq!((o.tuners, o.tuners_on, o.tuners_failing), (1, 1, 0));
+    assert_eq!((o.channels, o.shown), (4, 3));
+    assert_eq!((o.healthy, o.failing, o.unchecked), (1, 1, 1));
+    assert_eq!((o.guide_sources, o.matched), (0, 0));
+    let rows = rows_of(&r, sources::OVERVIEW, &req(&[])).await;
+    assert_eq!(titles(&rows), ["1 tuner or playlist", "4 channels", "1 working, 1 failing", "0 guide sources"]);
+    assert_eq!(rows[1]["subtitle"], "3 shown, 1 hidden, 0 encrypted (can't be played here)");
+    assert_eq!(rows[2]["trailing"], "Failing");
+    assert_eq!(rows[3]["subtitle"], "No guide source yet");
+}
+
+#[tokio::test]
+async fn a_tuner_says_how_well_its_kind_has_been_tried() {
+    use crate::admin::{status_label, status_short};
+    assert_eq!(status_label("tested", false), "Tested with real devices");
+    assert_eq!(status_label("mock", false), "Tried against stand-ins, not a real device");
+    assert_eq!(status_label("untested", false), "Not tried with a real device yet");
+    assert_eq!(status_label("tested", true), "Planned, not ready yet");
+    assert_eq!(status_short("mock", false), "Stand-ins only");
+    let r = rig();
+    let id = r.tuner().await;
+    let d = r.m.drivers().await;
+    let iptv = d.iter().find(|d| d.id == "iptv").unwrap();
+    let rows = rows_of(&r, sources::TUNERS, &req(&[])).await;
+    assert_eq!(rows[0]["subtitle"], format!("{}: {}", iptv.name, status_label(&iptv.status, false).to_lowercase()));
+    let rows = rows_of(&r, sources::DRIVERS, &req(&[])).await;
+    let row = rows.iter().find(|x| x["id"] == "driver-iptv").unwrap();
+    assert_eq!(row["trailing"], status_short(&iptv.status, false));
+    let head = &rows_of(&r, sources::TUNER, &req(&[("tuner", json!(id))])).await[0];
+    assert!(head["subtitle"].as_str().unwrap().contains(&status_label(&iptv.status, false).to_lowercase()));
+    // The kinds a flow of the setup lists open the setup's own step.
+    let rows = rows_of(&r, sources::DRIVERS, &req(&[("flow", json!("setup"))])).await;
+    assert!(rows.iter().all(|x| x["route"].as_str().unwrap().starts_with("/page/wittytuner-setup-details?item=")));
+}
+
+#[tokio::test]
+async fn the_setup_wizard_steps_from_the_kind_to_the_end() {
+    let r = rig();
+    let id = r.tuner().await;
+    let t = req(&[("tuner", json!(id))]);
+    // Step 1 offers the tuner added so far and leads on to the channels.
+    let mine = rows_of(&r, sources::SETUP_TUNERS, &req(&[])).await;
+    assert_eq!(mine.len(), 1);
+    assert!(mine[0]["route"].as_str().unwrap().starts_with("/page/wittytuner-setup-channels?item="));
+    // Step 3: counts, then show or hide all as a command on the tuner.
+    let rows = rows_of(&r, sources::SETUP_CHANNELS, &t).await;
+    assert_eq!(rows[0]["subtitle"], "3 shown, 0 hidden, 0 encrypted (can't be played here)");
+    let all: Vec<&Value> = rows.iter().filter(|x| x["action"]["op"] == sources::CMD_SHOW_ALL).collect();
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[1]["action"]["params"]["enabled"], false);
+    assert!(all[1]["action"]["confirm"].as_str().is_some(), "hiding everything asks first");
+    // Step 4: nothing tried yet, then what the try found, whichever way it went.
+    let rows = rows_of(&r, sources::SETUP_TRY, &t).await;
+    assert!(rows.iter().any(|x| x["action"]["op"] == sources::CMD_TEST) && rows.iter().all(|x| x["id"] != "result"));
+    crate::manager::lock(&r.m.tries).insert(
+        id,
+        crate::check::TestResult {
+            ok: true,
+            channel: Some(crate::check::TestChannel { id: 1, number: "1".into(), name: "Channel One".into() }),
+            seconds: 1.5,
+            video: "H.264, 1920x1080".into(),
+            audio: "AAC, 2 channels".into(),
+            clear: true,
+            ..Default::default()
+        },
+    );
+    let rows = rows_of(&r, sources::SETUP_TRY, &t).await;
+    let res = rows.iter().find(|x| x["id"] == "result").unwrap();
+    assert_eq!(res["title"], "It played: 1 Channel One");
+    assert_eq!(res["subtitle"], "H.264, 1920x1080, AAC, 2 channels, first of the stream after 1.5 seconds, not encrypted");
+    crate::manager::lock(&r.m.tries).insert(
+        id,
+        crate::check::TestResult {
+            problem: Some(crate::check::Problem {
+                kind: "encrypted".into(),
+                message: "Encrypted".into(),
+                hint: "Find a clear one".into(),
+                help_url: "/page/wittytuner-encrypted".into(),
+            }),
+            ..Default::default()
+        },
+    );
+    let rows = rows_of(&r, sources::SETUP_TRY, &t).await;
+    let res = rows.iter().find(|x| x["id"] == "result").unwrap();
+    assert_eq!((res["title"].as_str(), res["subtitle"].as_str(), res["route"].as_str()), (Some("Encrypted"), Some("Find a clear one"), Some("/page/wittytuner-encrypted")));
+    // Every step has a Next to the following page and a Back to the one before.
+    let route = |step: &str, id_: &str| {
+        let m = r.m.clone();
+        let rq = req(&[("tuner", json!(id)), ("step", json!(step))]);
+        let id_ = id_.to_owned();
+        async move { rows_of2(&m, sources::SETUP_NAV, &rq).await.into_iter().find(|x| x["id"] == id_.as_str()).map(|x| x["route"].as_str().unwrap().to_owned()) }
+    };
+    let go = |p: &str| format!("/page/{p}?item={id}&name=Playlist");
+    assert_eq!(route("channels", "next").await, Some(go("wittytuner-setup-try")));
+    assert_eq!(route("channels", "back").await.as_deref(), Some("/page/wittytuner-setup"));
+    assert_eq!(route("try", "next").await, Some(go("wittytuner-setup-guide")));
+    assert_eq!(route("try", "back").await, Some(go("wittytuner-setup-channels")));
+    assert_eq!(route("guide", "next").await, Some(go("wittytuner-setup-done")));
+    assert_eq!(route("done", "next").await, None);
+    assert_eq!(route("done", "back").await, Some(go("wittytuner-setup-guide")));
+    // The guide step's form.
+    let rows = rows_of(&r, sources::GUIDE_FORM, &req(&[])).await;
+    assert_eq!(rows.iter().map(|x| x["control"]["name"].as_str().unwrap()).collect::<Vec<_>>(), ["name", "place"]);
+}
+
+/// The icons the SDUI 9 catalogue has (schemas/sdui/9/catalogue/icons.json).
+const ICONS: &[&str] = &[
+    "album", "artist", "audiobook", "book", "calendar", "chart", "check", "clock", "close", "collection", "comic", "devices", "disc",
+    "download", "expand", "filter", "fire", "folder", "game", "globe", "grid", "guide", "heart", "history", "home", "info", "kids",
+    "library", "list", "live", "mic", "more", "movie", "music", "photo", "play", "plug", "plus", "podcast", "radio", "record", "search",
+    "settings", "share", "show", "shuffle", "sort", "sparkles", "star", "tv", "user", "users", "video", "warning",
+];
+
+#[tokio::test]
+async fn the_pages_sources_commands_and_routes_agree_and_every_icon_exists() {
+    let r = rig();
+    let id = mixed(&r).await;
+    let screens: Value = serde_json::from_str(include_str!("../../../screens.json")).unwrap();
+    let pages: Vec<&str> = screens["pages"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap()).collect();
+    let declared: Vec<&str> = screens["sources"].as_array().unwrap().iter().map(|s| s["type"].as_str().unwrap()).collect();
+    let ops: Vec<&str> = screens["commands"].as_array().unwrap().iter().map(|c| c["op"].as_str().unwrap()).collect();
+    // Every source a page uses is declared, and its params are ones the source declares.
+    fn walk<'a>(sections: &'a [Value], out: &mut Vec<&'a Value>) {
+        for s in sections {
+            out.push(s);
+            if let Some(c) = s["children"].as_array() {
+                walk(c, out);
+            }
+        }
+    }
+    let mut seen = Vec::new();
+    for p in screens["pages"].as_array().unwrap() {
+        let mut all = Vec::new();
+        walk(p["sections"].as_array().unwrap(), &mut all);
+        for s in all {
+            if let Some(op) = s["props"]["op"].as_str() {
+                assert!(ops.contains(&op) || op == "setup.skip", "{op} on {}", p["id"]);
+            }
+            if let Some(to) = s["props"]["to"].as_str() {
+                assert!(pages.contains(&to.trim_start_matches("/page/")), "{to}");
+            }
+            let Some(src) = s["source"].as_object() else { continue };
+            let t = src["type"].as_str().unwrap();
+            assert!(declared.contains(&t), "{t} is not declared");
+            let decl = screens["sources"].as_array().unwrap().iter().find(|d| d["type"] == t).unwrap();
+            let names: Vec<&str> = decl["params"].as_array().map(|a| a.iter().map(|x| x["name"].as_str().unwrap()).collect()).unwrap_or_default();
+            for k in src.keys().filter(|k| *k != "type") {
+                assert!(names.contains(&k.as_str()), "{t} has no param {k}");
+            }
+            seen.push(t.to_owned());
+        }
+    }
+    for d in &declared {
+        assert!(seen.iter().any(|s| s == d), "{d} is declared but no page uses it");
+    }
+    // Every row of every source: an icon from the catalogue, routes to pages, commands that exist.
+    let t = req(&[("tuner", json!(id)), ("facet", json!("group")), ("step", json!("channels"))]);
+    for s in &declared {
+        for row in rows_of(&r, s, &t).await {
+            assert!(row.get("id").is_some() && row.get("title").is_some(), "{s}");
+            if let Some(i) = row.get("icon").and_then(Value::as_str) {
+                assert!(ICONS.contains(&i), "{s} uses the icon {i}");
+            }
+            if let Some(op) = row.get("action").and_then(|a| a["op"].as_str()) {
+                assert!(ops.contains(&op), "{op}");
+            }
+            if let Some(route) = row.get("route").and_then(Value::as_str) {
+                let page = route.trim_start_matches("/page/").split('?').next().unwrap();
+                assert!(pages.contains(&page), "{s} routes to {page}");
+            }
+        }
+    }
+    // The setup is a chain of pages, each a step of the manifest's setup page.
+    let manifest: Value = serde_json::from_str(include_str!("../../../witty.json")).unwrap();
+    assert_eq!(manifest["extends"]["setup"][0]["run"]["page"], "wittytuner-setup");
+    for p in ["wittytuner-setup", "wittytuner-setup-details", "wittytuner-setup-channels", "wittytuner-setup-try", "wittytuner-setup-guide", "wittytuner-setup-done", "wittytuner-filter"] {
+        assert!(pages.contains(&p), "{p}");
+    }
 }

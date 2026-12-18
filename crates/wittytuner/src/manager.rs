@@ -154,6 +154,8 @@ pub struct Manager {
     pub(crate) seq: AtomicU64,
     pub(crate) guide_cache: Mutex<Option<(Instant, Arc<crate::guide::GuideIndex>)>>,
     pub(crate) fetching: Mutex<HashSet<i64>>,
+    /// What trying a channel found last, per tuner, for the setup's try step.
+    pub(crate) tries: Mutex<HashMap<i64, crate::check::TestResult>>,
     pub(crate) found: Mutex<(Option<Instant>, Vec<Found>)>,
     /// Allows the custom command driver (the machine's owner decides, with WMS_TUNER_COMMANDS=1).
     pub allow_commands: bool,
@@ -202,6 +204,7 @@ impl Manager {
             seq: AtomicU64::new(1),
             guide_cache: Mutex::default(),
             fetching: Mutex::default(),
+            tries: Mutex::default(),
             found: Mutex::default(),
             allow_commands,
         })

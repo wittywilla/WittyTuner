@@ -5,6 +5,7 @@
 //! Adding and changing tuners is for administrators; the stream route is reached with the host's ticket.
 
 use crate::{
+    fail::Fail,
     host::LiveHost,
     manager::{Manager, TunerView},
     store::Store,
@@ -106,9 +107,24 @@ async fn add_tuner(cx: Cx, Json(b): Json<TunerBody>) -> Result<(StatusCode, Json
     Ok((StatusCode::CREATED, Json(t)))
 }
 
-async fn add_tuner_of(cx: Cx, Path(driver): Path<String>, Json(mut b): Json<TunerBody>) -> Result<(StatusCode, Json<TunerView>), Problem> {
-    b.driver = driver;
-    add_tuner(cx, Json(b)).await
+async fn add_tuner_of(cx: Cx, Path(driver): Path<String>, Json(b): Json<TunerBody>) -> Result<(StatusCode, Json<TunerView>), Problem> {
+    admin(&cx)?;
+    let a = app(Some(&cx))?;
+    let name = b.name.unwrap_or_default();
+    // A form says what was wrong and what might help, as the check does, not only that it failed.
+    match a.create(&driver, &name, b.options.unwrap_or_default(), b.enabled.unwrap_or(true), b.max_streams.unwrap_or(0)).await {
+        Ok(t) => Ok((StatusCode::CREATED, Json(t))),
+        Err(f @ Fail::Bad(_)) if !name.trim().is_empty() => {
+            let p = crate::check::check_problem(&driver, &f, true);
+            let base = f.problem();
+            let mut problem = Problem::new(base.status, &base.code, &p.message, p.message.clone());
+            if !p.hint.is_empty() {
+                problem = problem.fix(p.hint);
+            }
+            Err(problem)
+        }
+        Err(f) => Err(f.into()),
+    }
 }
 
 async fn enable_one(cx: Cx, Path(id): Path<i64>, Json(b): Json<Enable>) -> Reply {
@@ -172,7 +188,9 @@ struct ChannelQuery {
 async fn test(cx: Cx, Path(id): Path<i64>, body: Option<Json<ChannelQuery>>) -> Reply {
     admin(&cx)?;
     let a = app(Some(&cx))?;
-    ok(&a.test_channel(id, body.map(|b| b.0.channel).unwrap_or(0)).await?)
+    let r = a.test_channel(id, body.map(|b| b.0.channel).unwrap_or(0)).await?;
+    crate::manager::lock(&a.tries).insert(id, r.clone());
+    ok(&r)
 }
 
 async fn channels(cx: Cx, Path(id): Path<i64>) -> Reply {

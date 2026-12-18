@@ -43,7 +43,15 @@
       ],
       "cardStyle": "tile",
       "paged": false,
-      "title": "Add a tuner"
+      "title": "Add a tuner",
+      "params": [
+        {
+          "name": "flow",
+          "type": "string",
+          "label": "Opened from",
+          "help": "setup when the kinds are a step of the setup, so each opens the setup's details step."
+        }
+      ]
     },
     {
       "type": "wittytuner.addForm",
@@ -82,6 +90,12 @@
           "label": "Tuner",
           "help": "The tuner's ID, $item on its page.",
           "required": true
+        },
+        {
+          "name": "filter",
+          "type": "string",
+          "label": "Filters",
+          "help": "Passed through to the page's own links."
         }
       ]
     },
@@ -108,6 +122,30 @@
           "type": "string",
           "label": "Search",
           "help": "Part of a name or number."
+        },
+        {
+          "name": "group",
+          "type": "string",
+          "label": "Group",
+          "help": "Only channels of this group."
+        },
+        {
+          "name": "country",
+          "type": "string",
+          "label": "Country",
+          "help": "Only channels of this country, as the playlist says it."
+        },
+        {
+          "name": "language",
+          "type": "string",
+          "label": "Language",
+          "help": "Only channels in this language, as the playlist says it."
+        },
+        {
+          "name": "filter",
+          "type": "string",
+          "label": "Filters",
+          "help": "Several of these at once, as the tuner page's $of: group=News&country=US."
         }
       ],
       "title": "Channels"
@@ -147,6 +185,170 @@
       "cardStyle": "tile",
       "paged": false,
       "title": "Encrypted channels"
+    },
+    {
+      "type": "wittytuner.overview",
+      "label": "Overview",
+      "description": "How many tuners and channels there are, how many work or fail, and the state of the guide. Administrators only.",
+      "icon": "chart",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "title": "Overview"
+    },
+    {
+      "type": "wittytuner.filters",
+      "label": "Channel filters",
+      "description": "The ways to narrow one tuner's channels (group, country, language), each opening its choices.",
+      "icon": "filter",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "params": [
+        {
+          "name": "tuner",
+          "type": "ref",
+          "label": "Tuner",
+          "help": "The tuner's ID, $item on its page.",
+          "required": true
+        },
+        {
+          "name": "filter",
+          "type": "string",
+          "label": "Filters",
+          "help": "What narrows now, as the tuner page's $of."
+        }
+      ],
+      "title": "Filters"
+    },
+    {
+      "type": "wittytuner.facet",
+      "label": "Choices of a filter",
+      "description": "The groups, countries or languages a tuner's channels have, each opening the tuner narrowed by it.",
+      "icon": "filter",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "params": [
+        {
+          "name": "tuner",
+          "type": "ref",
+          "label": "Tuner",
+          "help": "The tuner's ID, $item on its page.",
+          "required": true
+        },
+        {
+          "name": "facet",
+          "type": "string",
+          "label": "Filter",
+          "help": "group, country or language (the page's $name).",
+          "required": true
+        },
+        {
+          "name": "filter",
+          "type": "string",
+          "label": "Filters",
+          "help": "What narrows now, as the tuner page's $of."
+        }
+      ]
+    },
+    {
+      "type": "wittytuner.setupTuners",
+      "label": "Tuners added in setup",
+      "description": "The tuners added so far, each continuing the setup with its channels.",
+      "icon": "tv",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "title": "Your tuners"
+    },
+    {
+      "type": "wittytuner.setupChannels",
+      "label": "Setup: channels",
+      "description": "What was read from the tuner, with rows to show or hide every channel, read again or scan.",
+      "icon": "tv",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "params": [
+        {
+          "name": "tuner",
+          "type": "ref",
+          "label": "Tuner",
+          "help": "The tuner's ID, $item on its page.",
+          "required": true
+        }
+      ],
+      "title": "Channels"
+    },
+    {
+      "type": "wittytuner.setupTry",
+      "label": "Setup: try it",
+      "description": "What the tuner said, a row that tries a channel, what that found, and a check of every channel.",
+      "icon": "tv",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "params": [
+        {
+          "name": "tuner",
+          "type": "ref",
+          "label": "Tuner",
+          "help": "The tuner's ID, $item on its page.",
+          "required": true
+        }
+      ],
+      "title": "Try it"
+    },
+    {
+      "type": "wittytuner.setupNav",
+      "label": "Setup: Back and Next",
+      "description": "The Back and Next rows of a setup step, which follow the tuner being set up.",
+      "icon": "tv",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "params": [
+        {
+          "name": "tuner",
+          "type": "ref",
+          "label": "Tuner",
+          "help": "The tuner's ID, $item on its page.",
+          "required": true
+        },
+        {
+          "name": "step",
+          "type": "string",
+          "label": "Step",
+          "help": "channels, try, guide or done.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "type": "wittytuner.guideForm",
+      "label": "Add a guide source",
+      "description": "The name and place of one guide source as controls for a Form whose command is wittytuner.guide.add.",
+      "icon": "guide",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false
     }
   ],
   "commands": [
@@ -260,6 +462,25 @@
           "label": "Guide channel"
         }
       ]
+    },
+    {
+      "op": "wittytuner.tuner.showAll",
+      "label": "Show or hide every channel",
+      "call": "tunerChannelsEnable",
+      "description": "Tuners: shows or hides every channel of a tuner (item: its ID).",
+      "params": [
+        {
+          "name": "enabled",
+          "type": "bool",
+          "label": "Shown"
+        }
+      ]
+    },
+    {
+      "op": "wittytuner.tuner.test",
+      "label": "Try a channel",
+      "call": "tunerTest",
+      "description": "Tuners: tunes one channel for a few seconds and keeps what it found (item: the tuner's ID)."
     }
   ],
   "navigation": [
@@ -303,6 +524,22 @@
           "component": "Text",
           "props": {
             "text": "Tuners and playlists give WittyTV its channels. Encrypted channels can't be played here."
+          },
+          "when": {
+            "admin": true
+          }
+        },
+        {
+          "id": "overview",
+          "component": "List",
+          "props": {
+            "empty": "message",
+            "emptyText": "Nothing to count yet.",
+            "focusable": true,
+            "title": "Overview"
+          },
+          "source": {
+            "type": "wittytuner.overview"
           },
           "when": {
             "admin": true
@@ -433,7 +670,26 @@
           },
           "source": {
             "type": "wittytuner.tuner",
-            "tuner": "$item"
+            "tuner": "$item",
+            "filter": "$of"
+          },
+          "when": {
+            "admin": true
+          }
+        },
+        {
+          "id": "filters",
+          "component": "List",
+          "props": {
+            "empty": "message",
+            "emptyText": "Channels here have no group, country or language to filter by.",
+            "focusable": true,
+            "title": "Filters"
+          },
+          "source": {
+            "type": "wittytuner.filters",
+            "tuner": "$item",
+            "filter": "$of"
           },
           "when": {
             "admin": true
@@ -450,7 +706,8 @@
           },
           "source": {
             "type": "wittytuner.channels",
-            "tuner": "$item"
+            "tuner": "$item",
+            "filter": "$of"
           },
           "when": {
             "admin": true
@@ -527,7 +784,7 @@
       "title": "Live TV",
       "icon": "tv",
       "scope": "wittytuner",
-      "description": "The setup step: add a tuner or playlist, or skip it.",
+      "description": "Setup step 1 of 6: choose the kind of tuner (or one found on the network), or continue with a tuner already added. Skipping leaves it for later.",
       "sections": [
         {
           "id": "owner-only",
@@ -544,23 +801,23 @@
           "id": "intro",
           "component": "Text",
           "props": {
-            "text": "Add a tuner or an IPTV playlist to watch and record live TV. You can skip this and add one later."
+            "text": "Step 1 of 6: choose what to add. Add a tuner found on this network, pick a kind and fill in its details, or continue with one you already added. You can skip this and add one later."
           },
           "when": {
             "admin": true
           }
         },
         {
-          "id": "tuners",
+          "id": "mine",
           "component": "List",
           "props": {
             "empty": "message",
-            "emptyText": "No tuners yet. Add one below, or pick one that was found.",
+            "emptyText": "No tuners added yet.",
             "focusable": true,
-            "title": "Your tuners"
+            "title": "Continue with a tuner you added"
           },
           "source": {
-            "type": "wittytuner.tuners"
+            "type": "wittytuner.setupTuners"
           },
           "when": {
             "admin": true
@@ -571,7 +828,7 @@
           "component": "List",
           "props": {
             "empty": "message",
-            "emptyText": "Nothing found on the network yet.",
+            "emptyText": "Nothing found on the network yet. Pick a kind below.",
             "focusable": true,
             "title": "Found on this network"
           },
@@ -589,10 +846,465 @@
             "empty": "message",
             "emptyText": "No tuner kinds can be used on this machine.",
             "focusable": true,
-            "title": "Add a tuner"
+            "title": "Add a tuner by kind"
           },
           "source": {
-            "type": "wittytuner.drivers"
+            "type": "wittytuner.drivers",
+            "flow": "setup"
+          },
+          "when": {
+            "admin": true
+          }
+        },
+        {
+          "id": "skip",
+          "component": "Button",
+          "props": {
+            "label": "Skip for now",
+            "variant": "secondary",
+            "op": "setup.skip",
+            "params": {
+              "module": "wittytuner",
+              "step": "tv"
+            }
+          },
+          "when": {
+            "admin": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "wittytuner-filter",
+      "kind": "custom",
+      "title": "{name}",
+      "icon": "filter",
+      "scope": "wittytuner",
+      "description": "The choices of one filter of a tuner's channels. Opened with ?item=<tuner id>&name=<Group, Country or Language>&of=<what narrows now>.",
+      "sections": [
+        {
+          "id": "owner-only",
+          "component": "Notice",
+          "props": {
+            "text": "Tuners are set up by the server's owner.",
+            "tone": "info"
+          },
+          "when": {
+            "admin": false
+          }
+        },
+        {
+          "id": "choices",
+          "component": "List",
+          "props": {
+            "empty": "message",
+            "emptyText": "Nothing to choose from.",
+            "focusable": true,
+            "title": ""
+          },
+          "source": {
+            "type": "wittytuner.facet",
+            "tuner": "$item",
+            "facet": "$name",
+            "filter": "$of"
+          },
+          "when": {
+            "admin": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "wittytuner-setup-details",
+      "kind": "custom",
+      "title": "Add {name}",
+      "icon": "plug",
+      "scope": "wittytuner",
+      "description": "Setup step 2 of 6: the name and settings of one kind of tuner. It is checked when added, and what is wrong is said in words.",
+      "sections": [
+        {
+          "id": "owner-only",
+          "component": "Notice",
+          "props": {
+            "text": "Tuners are set up by the server's owner.",
+            "tone": "info"
+          },
+          "when": {
+            "admin": false
+          }
+        },
+        {
+          "id": "intro",
+          "component": "Text",
+          "props": {
+            "text": "Step 2 of 6: fill in the details. When you press Add, the tuner is checked first; if it can't be reached or read, the page says why and what might help."
+          },
+          "when": {
+            "admin": true
+          }
+        },
+        {
+          "id": "form",
+          "component": "Form",
+          "props": {
+            "title": "Settings",
+            "op": "wittytuner.tuner.add",
+            "item": "$item",
+            "submitLabel": "Add"
+          },
+          "when": {
+            "admin": true
+          },
+          "children": [
+            {
+              "id": "rows",
+              "component": "List",
+              "source": {
+                "type": "wittytuner.addForm",
+                "driver": "$item"
+              }
+            }
+          ]
+        },
+        {
+          "id": "mine",
+          "component": "List",
+          "props": {
+            "empty": "message",
+            "emptyText": "Nothing added yet.",
+            "focusable": true,
+            "title": "Added so far: continue with one"
+          },
+          "source": {
+            "type": "wittytuner.setupTuners"
+          },
+          "when": {
+            "admin": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "wittytuner-setup-channels",
+      "kind": "custom",
+      "title": "Channels of {name}",
+      "icon": "list",
+      "scope": "wittytuner",
+      "description": "Setup step 3 of 6: the channels that were read, which to show, and the way on.",
+      "sections": [
+        {
+          "id": "owner-only",
+          "component": "Notice",
+          "props": {
+            "text": "Tuners are set up by the server's owner.",
+            "tone": "info"
+          },
+          "when": {
+            "admin": false
+          }
+        },
+        {
+          "id": "intro",
+          "component": "Text",
+          "props": {
+            "text": "Step 3 of 6: choose the channels. Hidden channels are not offered to WittyTV. Encrypted channels can't be played here."
+          },
+          "when": {
+            "admin": true
+          }
+        },
+        {
+          "id": "summary",
+          "component": "List",
+          "props": {
+            "empty": "message",
+            "emptyText": "This tuner is gone.",
+            "focusable": true,
+            "title": "Channels"
+          },
+          "source": {
+            "type": "wittytuner.setupChannels",
+            "tuner": "$item"
+          },
+          "when": {
+            "admin": true
+          }
+        },
+        {
+          "id": "nav",
+          "component": "List",
+          "props": {
+            "empty": "message",
+            "emptyText": "",
+            "focusable": true,
+            "title": ""
+          },
+          "source": {
+            "type": "wittytuner.setupNav",
+            "tuner": "$item",
+            "step": "channels"
+          },
+          "when": {
+            "admin": true
+          }
+        },
+        {
+          "id": "channels",
+          "component": "List",
+          "props": {
+            "empty": "message",
+            "emptyText": "No channels yet. Scan or read the list again.",
+            "focusable": true,
+            "title": "Each channel"
+          },
+          "source": {
+            "type": "wittytuner.channels",
+            "tuner": "$item"
+          },
+          "when": {
+            "admin": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "wittytuner-setup-try",
+      "kind": "custom",
+      "title": "Try {name}",
+      "icon": "play",
+      "scope": "wittytuner",
+      "description": "Setup step 4 of 6: tune a channel for a few seconds and see what arrives.",
+      "sections": [
+        {
+          "id": "owner-only",
+          "component": "Notice",
+          "props": {
+            "text": "Tuners are set up by the server's owner.",
+            "tone": "info"
+          },
+          "when": {
+            "admin": false
+          }
+        },
+        {
+          "id": "intro",
+          "component": "Text",
+          "props": {
+            "text": "Step 4 of 6: try it. A channel is tuned for a few seconds with the sound off; the result stays here."
+          },
+          "when": {
+            "admin": true
+          }
+        },
+        {
+          "id": "try",
+          "component": "List",
+          "props": {
+            "empty": "message",
+            "emptyText": "This tuner is gone.",
+            "focusable": true,
+            "title": "Try it"
+          },
+          "source": {
+            "type": "wittytuner.setupTry",
+            "tuner": "$item"
+          },
+          "when": {
+            "admin": true
+          }
+        },
+        {
+          "id": "nav",
+          "component": "List",
+          "props": {
+            "empty": "message",
+            "emptyText": "",
+            "focusable": true,
+            "title": ""
+          },
+          "source": {
+            "type": "wittytuner.setupNav",
+            "tuner": "$item",
+            "step": "try"
+          },
+          "when": {
+            "admin": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "wittytuner-setup-guide",
+      "kind": "custom",
+      "title": "Guide for {name}",
+      "icon": "guide",
+      "scope": "wittytuner",
+      "description": "Setup step 5 of 6: where the programme guide comes from.",
+      "sections": [
+        {
+          "id": "owner-only",
+          "component": "Notice",
+          "props": {
+            "text": "Tuners are set up by the server's owner.",
+            "tone": "info"
+          },
+          "when": {
+            "admin": false
+          }
+        },
+        {
+          "id": "intro",
+          "component": "Text",
+          "props": {
+            "text": "Step 5 of 6: the guide. A playlist may bring its own. Add another source if you have one, then match channels to it."
+          },
+          "when": {
+            "admin": true
+          }
+        },
+        {
+          "id": "guides",
+          "component": "List",
+          "props": {
+            "empty": "message",
+            "emptyText": "No guide sources yet.",
+            "focusable": true,
+            "title": "Guide sources"
+          },
+          "source": {
+            "type": "wittytuner.guides"
+          },
+          "when": {
+            "admin": true
+          }
+        },
+        {
+          "id": "guideform",
+          "component": "Form",
+          "props": {
+            "title": "Add a guide source",
+            "op": "wittytuner.guide.add",
+            "submitLabel": "Add"
+          },
+          "when": {
+            "admin": true
+          },
+          "children": [
+            {
+              "id": "rows",
+              "component": "List",
+              "source": {
+                "type": "wittytuner.guideForm"
+              }
+            }
+          ]
+        },
+        {
+          "id": "nav",
+          "component": "List",
+          "props": {
+            "empty": "message",
+            "emptyText": "",
+            "focusable": true,
+            "title": ""
+          },
+          "source": {
+            "type": "wittytuner.setupNav",
+            "tuner": "$item",
+            "step": "guide"
+          },
+          "when": {
+            "admin": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "wittytuner-setup-done",
+      "kind": "custom",
+      "title": "All set",
+      "icon": "check",
+      "scope": "wittytuner",
+      "description": "Setup step 6 of 6: what was set up, and finishing.",
+      "sections": [
+        {
+          "id": "owner-only",
+          "component": "Notice",
+          "props": {
+            "text": "Tuners are set up by the server's owner.",
+            "tone": "info"
+          },
+          "when": {
+            "admin": false
+          }
+        },
+        {
+          "id": "intro",
+          "component": "Text",
+          "props": {
+            "text": "Step 6 of 6: that's all. Here is what you have now. Finishing takes this step off Home's list; it stays in Settings."
+          },
+          "when": {
+            "admin": true
+          }
+        },
+        {
+          "id": "overview",
+          "component": "List",
+          "props": {
+            "empty": "message",
+            "emptyText": "Nothing to count yet.",
+            "focusable": true,
+            "title": "Overview"
+          },
+          "source": {
+            "type": "wittytuner.overview"
+          },
+          "when": {
+            "admin": true
+          }
+        },
+        {
+          "id": "nav",
+          "component": "List",
+          "props": {
+            "empty": "message",
+            "emptyText": "",
+            "focusable": true,
+            "title": ""
+          },
+          "source": {
+            "type": "wittytuner.setupNav",
+            "tuner": "$item",
+            "step": "done"
+          },
+          "when": {
+            "admin": true
+          }
+        },
+        {
+          "id": "finish",
+          "component": "Button",
+          "props": {
+            "label": "Finish setup",
+            "variant": "primary",
+            "op": "setup.skip",
+            "params": {
+              "module": "wittytuner",
+              "step": "tv"
+            }
+          },
+          "when": {
+            "admin": true
+          }
+        },
+        {
+          "id": "open",
+          "component": "Button",
+          "props": {
+            "label": "Open Live TV & tuners",
+            "variant": "secondary",
+            "to": "/page/wittytuner"
           },
           "when": {
             "admin": true

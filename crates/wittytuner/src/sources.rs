@@ -6,6 +6,7 @@
 //! the channels a guide hasn't matched. A row's action calls the module's routes by operation.
 
 use crate::{
+    admin::{Filter, status_label, status_short},
     manager::{Manager, TunerView},
     routes::app,
 };
@@ -35,8 +36,39 @@ pub const REVIEW: &str = "wittytuner.review";
 /// What encrypted channels are.
 pub const HELP: &str = "wittytuner.help";
 
+/// What the tuners add up to.
+pub const OVERVIEW: &str = "wittytuner.overview";
+/// The ways to narrow a tuner's channels.
+pub const FILTERS: &str = "wittytuner.filters";
+/// The choices of one way to narrow them.
+pub const FACET: &str = "wittytuner.facet";
+/// The tuners added so far, in the setup.
+pub const SETUP_TUNERS: &str = "wittytuner.setupTuners";
+/// The setup's channels step.
+pub const SETUP_CHANNELS: &str = "wittytuner.setupChannels";
+/// The setup's try step.
+pub const SETUP_TRY: &str = "wittytuner.setupTry";
+/// The Back and Next rows of a setup step.
+pub const SETUP_NAV: &str = "wittytuner.setupNav";
+/// The fields that add a guide source.
+pub const GUIDE_FORM: &str = "wittytuner.guideForm";
+
 /// The page of one tuner.
 pub const PAGE_TUNER: &str = "wittytuner-tuner";
+/// The page that picks one way to narrow a tuner's channels.
+pub const PAGE_FILTER: &str = "wittytuner-filter";
+/// The setup wizard's first step: the kind.
+pub const PAGE_SETUP: &str = "wittytuner-setup";
+/// The setup's details step.
+pub const PAGE_SETUP_DETAILS: &str = "wittytuner-setup-details";
+/// The setup's channels step.
+pub const PAGE_SETUP_CHANNELS: &str = "wittytuner-setup-channels";
+/// The setup's try step.
+pub const PAGE_SETUP_TRY: &str = "wittytuner-setup-try";
+/// The setup's guide step.
+pub const PAGE_SETUP_GUIDE: &str = "wittytuner-setup-guide";
+/// The setup's last step.
+pub const PAGE_SETUP_DONE: &str = "wittytuner-setup-done";
 /// The page that adds one.
 pub const PAGE_ADD: &str = "wittytuner-add";
 
@@ -45,6 +77,10 @@ pub const CMD_ADD_FOUND: &str = "wittytuner.found.add";
 /// Adds a tuner from the form.
 #[allow(dead_code)]
 pub const CMD_ADD: &str = "wittytuner.tuner.add";
+/// Shows or hides every channel of a tuner.
+pub const CMD_SHOW_ALL: &str = "wittytuner.tuner.showAll";
+/// Tunes one channel for a few seconds.
+pub const CMD_TEST: &str = "wittytuner.tuner.test";
 /// Removes a tuner.
 pub const CMD_REMOVE: &str = "wittytuner.tuner.remove";
 /// Reads a tuner's channels again.
@@ -67,9 +103,10 @@ pub const CMD_AUTOMATCH: &str = "wittytuner.guide.automatch";
 /// Matches one channel to a guide channel.
 pub const CMD_MATCH: &str = "wittytuner.channel.guide";
 
-type Row = BTreeMap<String, Value>;
+/// One row of a source.
+pub type Row = BTreeMap<String, Value>;
 
-fn row(id: &str, title: &str, subtitle: &str, icon: &str) -> Row {
+pub fn row(id: &str, title: &str, subtitle: &str, icon: &str) -> Row {
     let mut r: Row = [("id", json!(id)), ("kind", json!("view")), ("title", json!(title)), ("icon", json!(icon))]
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v))
@@ -80,7 +117,7 @@ fn row(id: &str, title: &str, subtitle: &str, icon: &str) -> Row {
     r
 }
 
-fn command(r: &mut Row, op: &str, item: &str, params: Value, confirm: &str) {
+pub fn command(r: &mut Row, op: &str, item: &str, params: Value, confirm: &str) {
     let mut a = json!({ "type": "command", "op": op, "item": item, "params": params });
     if !confirm.is_empty() {
         a["confirm"] = json!(confirm);
@@ -88,7 +125,7 @@ fn command(r: &mut Row, op: &str, item: &str, params: Value, confirm: &str) {
     r.insert("action".into(), a);
 }
 
-fn escape(s: &str) -> String {
+pub fn escape(s: &str) -> String {
     s.bytes().fold(String::new(), |mut o, b| {
         if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
             o.push(char::from(b));
@@ -137,16 +174,27 @@ impl Manager {
     /// The rows of a source.
     pub async fn rows(&self, source: &str, req: &SourceRequest) -> Vec<Row> {
         match source {
-            TUNERS => self
-                .tuners()
+            OVERVIEW => self.overview_rows().await,
+            FILTERS => self.filter_rows(param(req, "tuner").parse().unwrap_or(0), &param(req, "filter")),
+            FACET => self.facet_rows(param(req, "tuner").parse().unwrap_or(0), &param(req, "facet"), &param(req, "filter")),
+            SETUP_TUNERS => self.setup_tuner_rows().await,
+            SETUP_CHANNELS => self.setup_channel_rows(param(req, "tuner").parse().unwrap_or(0)),
+            SETUP_TRY => self.setup_try_rows(param(req, "tuner").parse().unwrap_or(0)).await,
+            SETUP_NAV => self.setup_nav_rows(param(req, "tuner").parse().unwrap_or(0), &param(req, "step")),
+            GUIDE_FORM => self.guide_form_rows(),
+            TUNERS => {
+                let kinds = self.kinds().await;
+                self.tuners()
                 .iter()
                 .map(|t| {
-                    let mut r = row(&format!("tuner-{}", t.id), &t.name, &t.driver, "tv");
+                    let (kind, status, planned) = kinds.get(&t.driver).cloned().unwrap_or_else(|| (t.driver.clone(), String::new(), false));
+                    let mut r = row(&format!("tuner-{}", t.id), &t.name, &format!("{kind}: {}", status_label(&status, planned).to_lowercase()), "tv");
                     r.insert("trailing".into(), json!(state_word(t)));
                     r.insert("route".into(), json!(format!("/page/{PAGE_TUNER}?item={}&name={}", t.id, escape(&t.name))));
                     r
                 })
-                .collect(),
+                .collect()
+            }
             FOUND => self
                 .found()
                 .await
@@ -166,13 +214,24 @@ impl Manager {
                 .filter(|d| d.available && !d.planned)
                 .map(|d| {
                     let mut r = row(&format!("driver-{}", d.id), &d.name, &d.description, "plug");
-                    r.insert("route".into(), json!(format!("/page/{PAGE_ADD}?item={}&name={}", d.id, escape(&d.name))));
+                    r.insert("trailing".into(), json!(status_short(&d.status, d.planned)));
+                    let page = if param(req, "flow") == "setup" { PAGE_SETUP_DETAILS } else { PAGE_ADD };
+                    r.insert("route".into(), json!(format!("/page/{page}?item={}&name={}", d.id, escape(&d.name))));
                     r
                 })
                 .collect(),
             ADD => self.add_form(&param(req, "driver")).await,
-            TUNER => self.tuner_rows(param(req, "tuner").parse().unwrap_or(0)),
-            CHANNELS => self.channel_list(param(req, "tuner").parse().unwrap_or(0), &param(req, "q")),
+            TUNER => self.tuner_rows(param(req, "tuner").parse().unwrap_or(0)).await,
+            CHANNELS => {
+                let mut f = Filter::parse(&param(req, "filter"));
+                for facet in crate::admin::FACETS {
+                    let v = param(req, facet);
+                    if !v.trim().is_empty() {
+                        f = f.with(facet, v.trim());
+                    }
+                }
+                self.channel_list(param(req, "tuner").parse().unwrap_or(0), &param(req, "q"), &f)
+            }
             GUIDES => std::iter::once({
                 let mut r = row(
                     "automatch",
@@ -250,11 +309,11 @@ impl Manager {
 
     async fn add_form(&self, driver: &str) -> Vec<Row> {
         let Some(d) = self.drivers().await.into_iter().find(|d| d.id == driver) else { return Vec::new() };
-        let mut name = row("name", "Name", "What you will call it", "edit");
+        let mut name = row("name", "Name", "What you will call it", "settings");
         name.insert("control".into(), json!({ "type": "field", "name": "name", "value": d.name }));
         let mut rows = vec![name];
         for f in &d.fields {
-            let mut r = row(&format!("f-{}", f.key), &f.label, &f.help, "edit");
+            let mut r = row(&format!("f-{}", f.key), &f.label, &f.help, "settings");
             let name = format!("options.{}", f.key);
             let c = match f.kind.as_str() {
                 "select" => {
@@ -270,13 +329,19 @@ impl Manager {
         rows
     }
 
-    fn tuner_rows(&self, id: i64) -> Vec<Row> {
+    async fn tuner_rows(&self, id: i64) -> Vec<Row> {
         let Ok(t) = self.tuner(id) else { return Vec::new() };
         let sid = id.to_string();
+        let kinds = self.kinds().await;
+        let (kind, status, planned) = kinds.get(&t.driver).cloned().unwrap_or_else(|| (t.driver.clone(), String::new(), false));
         let mut head = row(
             "state",
             &t.name,
-            &format!("{}{}", t.driver, if t.detail.is_empty() { String::new() } else { format!(", {}", t.detail) }),
+            &format!(
+                "{kind}{}: {}",
+                if t.detail.is_empty() { String::new() } else { format!(", {}", t.detail) },
+                status_label(&status, planned).to_lowercase()
+            ),
             "tv",
         );
         head.insert("trailing".into(), json!(state_word(&t)));
@@ -289,18 +354,18 @@ impl Manager {
                 "encrypted",
                 &format!("{} channels are encrypted", t.encrypted),
                 "They can't be played here. Why, and what to do.",
-                "lock",
+                "warning",
             );
             r.insert("route".into(), json!("/page/wittytuner-encrypted"));
             rows.push(r);
         }
         let scan = self.scan_progress(id);
         if scan.running {
-            rows.push(row("scan", &format!("Scanning: {}%", scan.percent), &scan.message, "refresh"));
+            rows.push(row("scan", &format!("Scanning: {}%", scan.percent), &scan.message, "history"));
         } else if !scan.error.is_empty() {
             rows.push(row("scan", "The last scan failed", &scan.error, "warning"));
         }
-        let mut r = row("refresh", "Read the channel list again", "", "refresh");
+        let mut r = row("refresh", "Read the channel list again", "", "history");
         command(&mut r, CMD_REFRESH, &sid, json!({}), "");
         rows.push(r);
         let scans = self.source_scans(id);
@@ -314,7 +379,7 @@ impl Manager {
                 "health",
                 &format!("Checking channels: {} of {}", h.done, h.total),
                 &format!("{} working, {} failing", h.ok, h.failing),
-                "refresh",
+                "history",
             )),
             h => {
                 let sub = h.map(|h| format!("Last check: {} working, {} failing", h.ok, h.failing)).unwrap_or_default();
@@ -323,21 +388,22 @@ impl Manager {
                 rows.push(r);
             }
         }
-        let mut r = row("remove", "Remove this tuner", "Its channels and guide go with it.", "delete");
+        let mut r = row("remove", "Remove this tuner", "Its channels and guide go with it.", "close");
         command(&mut r, CMD_REMOVE, &sid, json!({}), &format!("Remove {}?", t.name));
         rows.push(r);
         rows
     }
 
-    fn source_scans(&self, id: i64) -> bool {
+    pub(crate) fn source_scans(&self, id: i64) -> bool {
         self.tuner_rec(id)
             .is_ok_and(|t| matches!(t.driver.as_str(), "dvb" | "hdhomerun" | "satip" | "network" | "v4l2" | "bda" | "capture"))
     }
 
-    fn channel_list(&self, id: i64, q: &str) -> Vec<Row> {
+    fn channel_list(&self, id: i64, q: &str, f: &Filter) -> Vec<Row> {
         let q = q.trim().to_lowercase();
         let Ok(rows) = self.channel_rows(id) else { return Vec::new() };
         rows.iter()
+            .filter(|c| f.allows(c))
             .filter(|c| q.is_empty() || c.view.name.to_lowercase().contains(&q) || c.view.number.contains(&q))
             .map(|c| {
                 let v = &c.view;

@@ -5,6 +5,7 @@
 //! channels. WittyTV watches, records and shows them through `tv.tuner`, and takes the guide this module
 //! reads through `tv.guide.ingest`. Idle costs nothing: no timer runs when nothing is tuned.
 
+mod admin;
 mod alternatives;
 mod check;
 mod fail;
@@ -39,6 +40,14 @@ async fn main() -> std::process::ExitCode {
         .source(sources::GUIDES, src(sources::GUIDES))
         .source(sources::REVIEW, src(sources::REVIEW))
         .source(sources::HELP, src(sources::HELP))
+        .source(sources::OVERVIEW, src(sources::OVERVIEW))
+        .source(sources::FILTERS, src(sources::FILTERS))
+        .source(sources::FACET, src(sources::FACET))
+        .source(sources::SETUP_TUNERS, src(sources::SETUP_TUNERS))
+        .source(sources::SETUP_CHANNELS, src(sources::SETUP_CHANNELS))
+        .source(sources::SETUP_TRY, src(sources::SETUP_TRY))
+        .source(sources::SETUP_NAV, src(sources::SETUP_NAV))
+        .source(sources::GUIDE_FORM, src(sources::GUIDE_FORM))
         .feature(n, "channels", feature::channels)
         .feature(n, "open", feature::open)
         .feature(n, "release", feature::release)
