@@ -30,6 +30,13 @@ fn env_with(ffmpeg: &str) -> Env {
     Env { programs: Arc::new(SystemPrograms { ffmpeg: Some(ffmpeg.to_string()) }), ..Env::default() }
 }
 
+/// A port nothing on this machine uses right now, from the system, so tests running beside other
+/// programs (a shared build machine) never fight over a fixed one.
+fn free_port() -> String {
+    let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    l.local_addr().unwrap().port().to_string()
+}
+
 fn opts(kv: &[(&str, &str)]) -> HashMap<String, String> {
     kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
 }
@@ -170,7 +177,8 @@ fn discovery_answer_is_framed_with_a_crc() {
 // The device's own protocol, without FFmpeg: lineup, errors, scan, discovery.
 #[tokio::test]
 async fn device_speaks_the_lineup_protocol() {
-    let dev = demo_device(&opts(&[("port", "47694"), ("tuners", "1")]), &Env::default()).unwrap();
+    let port = free_port();
+    let dev = demo_device(&opts(&[("port", port.as_str()), ("tuners", "1")]), &Env::default()).unwrap();
     let d = get_json(&dev, "/discover.json").await;
     assert_eq!(d["ModelNumber"], DEMO_MODEL);
     assert_eq!(d["TunerCount"], 1);
@@ -225,7 +233,8 @@ async fn stream_without_ffmpeg_says_so() {
         }
     }
     let env = Env { programs: Arc::new(None_), ..Env::default() };
-    let dev = demo_device(&opts(&[("port", "47695")]), &env).unwrap();
+    let port = free_port();
+    let dev = demo_device(&opts(&[("port", port.as_str())]), &env).unwrap();
     // set_demo_programs from another test may have given it one: only an unset device is checked.
     if shared_programs().is_none() {
         let r = client().get(format!("{}/auto/v1", dev.base())).send().await.unwrap();
@@ -242,7 +251,8 @@ async fn device_streams_mpegts_and_is_busy_when_full() {
         eprintln!("no FFmpeg: set WMS_FFMPEG");
         return;
     };
-    let dev = demo_device(&opts(&[("port", "47691"), ("tuners", "1")]), &env_with(&ff)).unwrap();
+    let port = free_port();
+    let dev = demo_device(&opts(&[("port", port.as_str()), ("tuners", "1")]), &env_with(&ff)).unwrap();
     let c = client();
     let r = tokio::time::timeout(Duration::from_secs(60), c.get(format!("{}/auto/v1", dev.base())).send()).await.unwrap().unwrap();
     assert_eq!(r.status(), 200);
@@ -272,7 +282,8 @@ async fn device_tunes_slowly() {
         eprintln!("no FFmpeg: set WMS_FFMPEG");
         return;
     };
-    let dev = demo_device(&opts(&[("port", "47693"), ("slowTune", "2")]), &env_with(&ff)).unwrap();
+    let port = free_port();
+    let dev = demo_device(&opts(&[("port", port.as_str()), ("slowTune", "2")]), &env_with(&ff)).unwrap();
     let began = Instant::now();
     let r = client().get(format!("{}/auto/v1", dev.base())).send().await.unwrap();
     let mut body = r.bytes_stream();
@@ -289,8 +300,9 @@ async fn device_tunes_slowly() {
 async fn demo_tuner_end_to_end() {
     let Some(ff) = demo_ffmpeg() else { return };
     let env = env_with(&ff);
+    let port = free_port();
     let s =
-        crate::tuner::new_source("demo", Config { name: "Demo tuner".into(), options: opts(&[("port", "47696"), ("tuners", "1")]) }, env)
+        crate::tuner::new_source("demo", Config { name: "Demo tuner".into(), options: opts(&[("port", port.as_str()), ("tuners", "1")]) }, env)
             .unwrap();
     let list = s.channels().await.unwrap();
     assert_eq!(list.len(), patterns().len());
