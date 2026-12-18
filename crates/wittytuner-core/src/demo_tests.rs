@@ -301,9 +301,12 @@ async fn demo_tuner_end_to_end() {
     let Some(ff) = demo_ffmpeg() else { return };
     let env = env_with(&ff);
     let port = free_port();
-    let s =
-        crate::tuner::new_source("demo", Config { name: "Demo tuner".into(), options: opts(&[("port", port.as_str()), ("tuners", "1")]) }, env)
-            .unwrap();
+    let s = crate::tuner::new_source(
+        "demo",
+        Config { name: "Demo tuner".into(), options: opts(&[("port", port.as_str()), ("tuners", "1")]) },
+        env,
+    )
+    .unwrap();
     let list = s.channels().await.unwrap();
     assert_eq!(list.len(), patterns().len());
     let (mut news, mut protected) = (Channel::default(), Channel::default());
