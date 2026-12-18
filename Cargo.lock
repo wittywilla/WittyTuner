@@ -426,7 +426,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1552,7 +1552,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1608,7 +1608,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1904,7 +1904,7 @@ dependencies = [
  "getrandom 0.4.4",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2466,7 +2466,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 [[package]]
 name = "witty"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=0f903c47edcbd2bf9de84cff058bcb3e9c903b63#0f903c47edcbd2bf9de84cff058bcb3e9c903b63"
+source = "git+https://github.com/wittywilla/WittyModule?rev=3c0665c964ab24c7511c884d9f9500e75aa5cfb1#3c0665c964ab24c7511c884d9f9500e75aa5cfb1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2485,7 +2485,7 @@ dependencies = [
 [[package]]
 name = "witty-api"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=0f903c47edcbd2bf9de84cff058bcb3e9c903b63#0f903c47edcbd2bf9de84cff058bcb3e9c903b63"
+source = "git+https://github.com/wittywilla/WittyModule?rev=3c0665c964ab24c7511c884d9f9500e75aa5cfb1#3c0665c964ab24c7511c884d9f9500e75aa5cfb1"
 dependencies = [
  "axum",
  "base64 0.22.1",

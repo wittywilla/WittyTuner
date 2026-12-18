@@ -1274,7 +1274,7 @@
           "props": {
             "label": "Finish setup",
             "variant": "primary",
-            "op": "setup.done",
+            "op": "setup.skip",
             "params": {
               "module": "wittytuner",
               "step": "tv"

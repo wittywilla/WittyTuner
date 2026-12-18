@@ -744,7 +744,7 @@ async fn the_pages_sources_commands_and_routes_agree_and_every_icon_exists() {
         walk(p["sections"].as_array().unwrap(), &mut all);
         for s in all {
             if let Some(op) = s["props"]["op"].as_str() {
-                assert!(ops.contains(&op) || op == "setup.skip" || op == "setup.done", "{op} on {}", p["id"]);
+                assert!(ops.contains(&op) || op == "setup.skip", "{op} on {}", p["id"]);
             }
             if let Some(to) = s["props"]["to"].as_str() {
                 assert!(pages.contains(&to.trim_start_matches("/page/")), "{to}");
