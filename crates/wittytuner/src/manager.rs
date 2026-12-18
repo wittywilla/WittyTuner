@@ -631,7 +631,11 @@ impl Manager {
 
     /// Every channel of every tuner, for `tv.tuner` `channels`.
     pub fn all_channels(&self) -> Vec<ChannelView> {
-        self.store.with(|s, ch| s.tuners.iter().flat_map(|t| ch.get(&t.id).into_iter().flatten().map(|c| self.row(t, c).view)).collect())
+        let mut all: Vec<ChannelView> = self
+            .store
+            .with(|s, ch| s.tuners.iter().flat_map(|t| ch.get(&t.id).into_iter().flatten().map(|c| self.row(t, c).view)).collect());
+        crate::alternatives::fill(&mut all);
+        all
     }
 
     /// Shows or hides channels.

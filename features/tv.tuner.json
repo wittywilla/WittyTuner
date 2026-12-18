@@ -89,6 +89,16 @@
                   "type": "string",
                   "description": "Why it is protected."
                 },
+                "clearAlternatives": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "description": "Channels of the same station (call sign, name or over-the-air number) known to play clear, from an ATSC 1.0 version, another tuner or a playlist; best first. Only on channels that are encrypted or would play without sound; a channel is listed only if its own security is clear."
+                },
                 "atsc3": {
                   "type": "boolean"
                 },

@@ -17,6 +17,7 @@ use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
 };
+use wittytuner_core::ChannelView;
 
 #[derive(Default)]
 struct Fake {
@@ -129,6 +130,32 @@ async fn a_tuner_is_added_and_its_channels_answer_the_contract() {
     assert_eq!(c["driver"], "iptv");
     assert!(c.get("guideShift").is_none(), "left out when 0");
     assert!(*r.host.changed.lock().unwrap() >= 1);
+}
+
+#[test]
+fn clear_alternatives_answer_the_contract() {
+    let mut a = ChannelView {
+        id: 1,
+        tuner_id: 1,
+        tuner_name: "T".into(),
+        driver: "network".into(),
+        source_id: "1".into(),
+        ..ChannelView::default()
+    };
+    a.security = "encrypted".into();
+    a.number = "5.1".into();
+    a.name = "A".into();
+    a.enabled = true;
+    a.clear_alternatives = vec![2, 3];
+    let v = json!({ "channels": [a] });
+    valid(&contract(), "channels", "response", &v);
+    assert_eq!(v["channels"][0]["clearAlternatives"], json!([2, 3]));
+    let mut bad = v.clone();
+    bad["channels"][0]["clearAlternatives"] = json!([2, 2]);
+    let validator = jsonschema::validator_for(&schema_of(&contract(), "channels", "response")).unwrap();
+    assert!(!validator.is_valid(&bad), "repeats are refused");
+    bad["channels"][0]["clearAlternatives"] = json!([0]);
+    assert!(!validator.is_valid(&bad), "ids start at 1");
 }
 
 #[tokio::test]

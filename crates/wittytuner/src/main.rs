@@ -5,6 +5,7 @@
 //! channels. WittyTV watches, records and shows them through `tv.tuner`, and takes the guide this module
 //! reads through `tv.guide.ingest`. Idle costs nothing: no timer runs when nothing is tuned.
 
+mod alternatives;
 mod check;
 mod fail;
 mod feature;

@@ -705,6 +705,10 @@ pub struct ChannelView {
     /// Words about `health`.
     #[serde(rename = "healthMsg", skip_serializing_if = "String::is_empty")]
     pub health_msg: String,
+    /// Channels of the same station known to play clear, best first; only on channels that are encrypted or
+    /// would play without sound. Filled in by the module over all its channels, never by a source.
+    #[serde(rename = "clearAlternatives", skip_serializing_if = "Vec::is_empty")]
+    pub clear_alternatives: Vec<i64>,
 }
 
 /// A tuner id as a `sourceId`: a whole number as a string, `^[0-9]{1,18}$` (negative ids count as 0, huge ones are capped at 18 digits).
@@ -762,6 +766,7 @@ impl ChannelView {
             catchup_days: ch.catchup_days,
             health: String::new(),
             health_msg: String::new(),
+            clear_alternatives: Vec::new(),
         }
     }
 }
