@@ -181,7 +181,14 @@
             "type": "integer"
           },
           "backups": {
-            "type": "boolean"
+            "type": "array",
+            "maxItems": 16,
+            "uniqueItems": true,
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Channels merged into this one, tried in order when it won't open."
           }
         }
       },
@@ -219,16 +226,13 @@
       "examples": [
         {
           "request": {
-            "channel": 1,
-            "backups": true
+            "channel": 999999,
+            "backups": [
+              7
+            ]
           },
-          "response": {
-            "slot": "s1",
-            "channel": 1,
-            "url": "/api/modules/wittytuner/stream/s1?ticket=t",
-            "verified": true,
-            "recheck": false,
-            "home": true
+          "problem": {
+            "status": 404
           }
         }
       ]
@@ -295,11 +299,10 @@
       "examples": [
         {
           "request": {
-            "slot": "s1"
+            "slot": "no-such-slot"
           },
-          "response": {
-            "why": "",
-            "next": 10
+          "problem": {
+            "status": 404
           }
         }
       ]
@@ -400,7 +403,7 @@
   ],
   "events": [
     {
-      "type": "channelsChanged",
+      "type": "channels-changed",
       "summary": "Channels were added, removed or changed: read them again.",
       "data": {
         "type": "object",

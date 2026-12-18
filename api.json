@@ -1489,7 +1489,11 @@
     },
     "schemas": {
       "Answer": {
-        "description": "The answer, as the operation says."
+        "description": "The answer, as the operation says.",
+        "type": [
+          "object",
+          "array"
+        ]
       },
       "Stream": {
         "type": "string",

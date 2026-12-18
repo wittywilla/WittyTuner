@@ -19,7 +19,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt", "sync", "time", "fs"] }
 tracing = "0.1.45"
-witty = { git = "https://github.com/wittywilla/WittyModule", branch = "sdk/witty-0.10" }
+witty = { git = "https://github.com/wittywilla/WittyModule", rev = "a51428842e4bfe7954680f2e6d7b0afd398547dd" }
 wittytuner-core = { path = "../wittytuner-core" }
 
 [dev-dependencies]

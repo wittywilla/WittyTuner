@@ -135,8 +135,16 @@
   },
   "declares": {
     "logTopics": [
-      "tuner",
-      "guide"
+      {
+        "id": "tuner",
+        "label": "Tuners",
+        "description": "Tuning, scans, streams and checks."
+      },
+      {
+        "id": "guide",
+        "label": "Guide",
+        "description": "Guide fetches and matching."
+      }
     ]
   },
   "data": {

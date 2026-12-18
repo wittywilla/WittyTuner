@@ -19,8 +19,8 @@ struct OpenReq {
     channel: i64,
     archive_start: i64,
     archive_end: i64,
-    /// A list of channel ids to try in turn, or `true` for "WittyTV has none to name".
-    backups: Value,
+    /// Channels merged into this one (WittyTV keeps merges), tried in turn when it will not open.
+    backups: Vec<i64>,
 }
 
 #[derive(Deserialize, Default)]
@@ -52,7 +52,7 @@ pub async fn open(cx: Cx, q: Value) -> Result<Value, Problem> {
     if r.channel < 1 {
         return Err(Problem::new(400, "bad-request", "That request isn't understood", "a channel is needed"));
     }
-    let backups: Vec<i64> = r.backups.as_array().map(|a| a.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
+    let backups = r.backups;
     let ans = app(Some(&cx))?.open(r.channel, r.archive_start, r.archive_end, &backups).await?;
     Ok(serde_json::to_value(ans).unwrap_or_default())
 }
