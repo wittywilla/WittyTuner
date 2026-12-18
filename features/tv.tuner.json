@@ -172,7 +172,7 @@
     },
     {
       "name": "open",
-      "summary": "Opens a channel or a stretch of its archive within its tuner limit; url is an MPEG-TS route with a ticket, for the host transcoder. Refusals are problem codes encrypted, busy, not-found, no-archive…",
+      "summary": "Opens a channel or a stretch of its archive within its tuner limit. route is its MPEG-TS route, read only by the host (source feature tv.tuner). Refusals: encrypted, busy, not-found, no-archive…",
       "request": {
         "type": "object",
         "required": [
