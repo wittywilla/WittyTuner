@@ -245,13 +245,10 @@ async fn xtream_catchup() {
     assert!(e.contains("the last 3 days"), "too old: {e}");
 }
 
-/// A big provider's list is read as it comes, and quickly.
-#[tokio::test]
-async fn xtream_many_channels() {
-    let (p, srv) = fake_panel().await;
-    const N: usize = 12000;
+/// A provider's list of `n` live channels, as the panel sends it.
+fn many_streams(n: usize) -> String {
     let mut b = String::from("[");
-    for i in 0..N {
+    for i in 0..n {
         if i > 0 {
             b.push(',');
         }
@@ -265,12 +262,39 @@ async fn xtream_many_channels() {
         ));
     }
     b.push(']');
-    p.lock().unwrap().streams = b;
+    b
+}
+
+/// A big provider's list is read as it comes, and its cost grows with its length, not faster.
+/// The check compares a list ten times bigger against a small one in the same run: a wall-clock
+/// budget would fail on a busy build machine, but a ratio does not. Linear reading costs about 10x,
+/// anything quadratic about 100x; the fastest of three runs of each keeps load spikes out.
+#[tokio::test]
+async fn xtream_many_channels() {
+    let (p, srv) = fake_panel().await;
+    const N: usize = 12000;
+    let small = many_streams(N / 10);
+    let big = many_streams(N);
     let s = new_xtream(&srv, &p, &[]);
-    let began = std::time::Instant::now();
-    let list = s.channels().await.unwrap();
+    let fastest = |streams: &str| {
+        p.lock().unwrap().streams = streams.to_string();
+        let s = &s;
+        async move {
+            let mut best = std::time::Duration::MAX;
+            let mut list = Vec::new();
+            for _ in 0..3 {
+                let began = std::time::Instant::now();
+                list = s.channels().await.unwrap();
+                best = best.min(began.elapsed());
+            }
+            (best, list)
+        }
+    };
+    let (t_small, _) = fastest(&small).await;
+    let (t_big, list) = fastest(&big).await;
     assert_eq!(list.len(), N);
-    assert!(began.elapsed() < std::time::Duration::from_secs(5), "{N} channels took {:?}", began.elapsed());
+    let floor = std::time::Duration::from_millis(20);
+    assert!(t_big < t_small.max(floor) * 40, "{} channels took {t_small:?}, {N} took {t_big:?}", N / 10);
     let last = &list[N - 1];
     assert!(
         last.id == (1000 + N - 1).to_string()
