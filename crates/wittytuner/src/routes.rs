@@ -164,9 +164,29 @@ async fn refresh(cx: Cx, Path(id): Path<i64>) -> Reply {
     ok(&a.tuner(id)?)
 }
 
-async fn start_scan(cx: Cx, Path(id): Path<i64>, body: Option<Json<Value>>) -> Reply {
+/// A JSON body that may be left out: no body is the default. (The SDK's `Json` insists on a JSON content type.)
+async fn optional_json<T: serde::de::DeserializeOwned + Default>(body: Body) -> Result<T, Problem> {
+    use futures_util::StreamExt;
+    const MAX: usize = 64 * 1024;
+    let mut bytes = Vec::new();
+    let mut s = body.into_data_stream();
+    while let Some(chunk) = s.next().await {
+        let chunk = chunk.map_err(|e| Problem::mismatch(format!("the body couldn't be read: {e}")))?;
+        if bytes.len() + chunk.len() > MAX {
+            return Err(Problem::mismatch("the body is too large"));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    if bytes.iter().all(u8::is_ascii_whitespace) {
+        return Ok(T::default());
+    }
+    serde_json::from_slice(&bytes).map_err(|e| Problem::mismatch(format!("the body isn't what this route takes: {e}")))
+}
+
+async fn start_scan(cx: Cx, Path(id): Path<i64>, body: Body) -> Reply {
     admin(&cx)?;
-    let source = body.and_then(|b| b.0.get("source").and_then(Value::as_str).map(str::to_owned)).unwrap_or_default();
+    let body: Value = optional_json(body).await?;
+    let source = body.get("source").and_then(Value::as_str).map(str::to_owned).unwrap_or_default();
     let a = app(Some(&cx))?;
     a.start_scan(id, &source).await?;
     ok(&a.scan_progress(id))
@@ -185,10 +205,11 @@ struct ChannelQuery {
     channel: i64,
 }
 
-async fn test(cx: Cx, Path(id): Path<i64>, body: Option<Json<ChannelQuery>>) -> Reply {
+async fn test(cx: Cx, Path(id): Path<i64>, body: Body) -> Reply {
     admin(&cx)?;
+    let body: ChannelQuery = optional_json(body).await?;
     let a = app(Some(&cx))?;
-    let r = a.test_channel(id, body.map(|b| b.0.channel).unwrap_or(0)).await?;
+    let r = a.test_channel(id, body.channel).await?;
     crate::manager::lock(&a.tries).insert(id, r.clone());
     ok(&r)
 }
