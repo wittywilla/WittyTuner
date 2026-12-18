@@ -185,15 +185,21 @@ impl Manager {
             TUNERS => {
                 let kinds = self.kinds().await;
                 self.tuners()
-                .iter()
-                .map(|t| {
-                    let (kind, status, planned) = kinds.get(&t.driver).cloned().unwrap_or_else(|| (t.driver.clone(), String::new(), false));
-                    let mut r = row(&format!("tuner-{}", t.id), &t.name, &format!("{kind}: {}", status_label(&status, planned).to_lowercase()), "tv");
-                    r.insert("trailing".into(), json!(state_word(t)));
-                    r.insert("route".into(), json!(format!("/page/{PAGE_TUNER}?item={}&name={}", t.id, escape(&t.name))));
-                    r
-                })
-                .collect()
+                    .iter()
+                    .map(|t| {
+                        let (kind, status, planned) =
+                            kinds.get(&t.driver).cloned().unwrap_or_else(|| (t.driver.clone(), String::new(), false));
+                        let mut r = row(
+                            &format!("tuner-{}", t.id),
+                            &t.name,
+                            &format!("{kind}: {}", status_label(&status, planned).to_lowercase()),
+                            "tv",
+                        );
+                        r.insert("trailing".into(), json!(state_word(t)));
+                        r.insert("route".into(), json!(format!("/page/{PAGE_TUNER}?item={}&name={}", t.id, escape(&t.name))));
+                        r
+                    })
+                    .collect()
             }
             FOUND => self
                 .found()

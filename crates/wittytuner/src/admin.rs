@@ -97,12 +97,7 @@ impl Filter {
 
     /// The text `parse` reads back.
     pub fn encode(&self) -> String {
-        FACETS
-            .iter()
-            .filter(|k| !self.get(k).is_empty())
-            .map(|k| format!("{k}={}", escape(self.get(k))))
-            .collect::<Vec<_>>()
-            .join("&")
+        FACETS.iter().filter(|k| !self.get(k).is_empty()).map(|k| format!("{k}={}", escape(self.get(k)))).collect::<Vec<_>>().join("&")
     }
 
     /// One facet's value.
@@ -255,7 +250,16 @@ impl Manager {
             &format!("{} shown channels have not been checked yet", o.unchecked),
             if o.failing > 0 { "warning" } else { "check" },
         );
-        r.insert("trailing".into(), json!(if o.failing > 0 { "Failing" } else if o.healthy > 0 { "Working" } else { "Unchecked" }));
+        r.insert(
+            "trailing".into(),
+            json!(if o.failing > 0 {
+                "Failing"
+            } else if o.healthy > 0 {
+                "Working"
+            } else {
+                "Unchecked"
+            }),
+        );
         rows.push(r);
         let guide = if o.guide_sources == 0 {
             "No guide source yet".to_owned()
@@ -268,7 +272,16 @@ impl Manager {
             &if o.guide_trouble > 0 { format!("{guide}. {} need a look.", o.guide_trouble) } else { guide },
             "guide",
         );
-        r.insert("trailing".into(), json!(if o.guide_trouble > 0 { "Needs a look" } else if o.guide_sources == 0 { "None" } else { "Fine" }));
+        r.insert(
+            "trailing".into(),
+            json!(if o.guide_trouble > 0 {
+                "Needs a look"
+            } else if o.guide_sources == 0 {
+                "None"
+            } else {
+                "Fine"
+            }),
+        );
         rows.push(r);
         rows
     }
@@ -296,12 +309,7 @@ impl Manager {
             if values.is_empty() && f.get(facet).is_empty() {
                 continue;
             }
-            let mut r = row(
-                &format!("facet-{facet}"),
-                facet_title(facet),
-                &plural(values.len(), "choice", "choices"),
-                "filter",
-            );
+            let mut r = row(&format!("facet-{facet}"), facet_title(facet), &plural(values.len(), "choice", "choices"), "filter");
             r.insert("trailing".into(), json!(if f.get(facet).is_empty() { "Any" } else { f.get(facet) }));
             r.insert(
                 "route".into(),
@@ -365,12 +373,8 @@ impl Manager {
             .iter()
             .map(|t| {
                 let (name, status, planned) = kinds.get(&t.driver).cloned().unwrap_or_else(|| (t.driver.clone(), String::new(), false));
-                let mut r = row(
-                    &format!("tuner-{}", t.id),
-                    &t.name,
-                    &format!("{name}: {}", status_label(&status, planned).to_lowercase()),
-                    "tv",
-                );
+                let mut r =
+                    row(&format!("tuner-{}", t.id), &t.name, &format!("{name}: {}", status_label(&status, planned).to_lowercase()), "tv");
                 r.insert("trailing".into(), json!("Continue"));
                 r.insert("route".into(), json!(step_route(PAGE_SETUP_CHANNELS, t)));
                 r
@@ -423,10 +427,17 @@ impl Manager {
         let mut head = row(
             "state",
             &t.name,
-            &format!("{name}{}: {}", if t.detail.is_empty() { String::new() } else { format!(", {}", t.detail) }, status_label(&status, planned).to_lowercase()),
+            &format!(
+                "{name}{}: {}",
+                if t.detail.is_empty() { String::new() } else { format!(", {}", t.detail) },
+                status_label(&status, planned).to_lowercase()
+            ),
             if t.last_error.is_empty() { "tv" } else { "warning" },
         );
-        head.insert("trailing".into(), json!(if t.last_error.is_empty() { format!("{} channels", t.channels) } else { "Not working".into() }));
+        head.insert(
+            "trailing".into(),
+            json!(if t.last_error.is_empty() { format!("{} channels", t.channels) } else { "Not working".into() }),
+        );
         let mut rows = vec![head];
         if !t.last_error.is_empty() {
             rows.push(row("error", "It isn't working", &t.last_error, "warning"));
@@ -474,7 +485,9 @@ impl Manager {
                 "history",
             )),
             h => {
-                let sub = h.map(|h| format!("Last check: {} working, {} failing", h.ok, h.failing)).unwrap_or_else(|| "Opens each shown channel in turn. It can take a while.".into());
+                let sub = h
+                    .map(|h| format!("Last check: {} working, {} failing", h.ok, h.failing))
+                    .unwrap_or_else(|| "Opens each shown channel in turn. It can take a while.".into());
                 let mut r = row("healthbtn", "Check every channel", &sub, "check");
                 command(&mut r, CMD_HEALTH, &sid, json!({}), "");
                 rows.push(r);
@@ -509,10 +522,7 @@ impl Manager {
         }
         if let Some((page, label)) = back {
             let mut r = row("back", label, &format!("Step {} of 6", number(page)), "list");
-            r.insert(
-                "route".into(),
-                json!(if page == PAGE_SETUP { format!("/page/{PAGE_SETUP}") } else { step_route(page, &t) }),
-            );
+            r.insert("route".into(), json!(if page == PAGE_SETUP { format!("/page/{PAGE_SETUP}") } else { step_route(page, &t) }));
             rows.push(r);
         }
         rows

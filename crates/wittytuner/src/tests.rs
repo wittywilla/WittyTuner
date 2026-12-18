@@ -683,13 +683,22 @@ async fn the_setup_wizard_steps_from_the_kind_to_the_end() {
     );
     let rows = rows_of(&r, sources::SETUP_TRY, &t).await;
     let res = rows.iter().find(|x| x["id"] == "result").unwrap();
-    assert_eq!((res["title"].as_str(), res["subtitle"].as_str(), res["route"].as_str()), (Some("Encrypted"), Some("Find a clear one"), Some("/page/wittytuner-encrypted")));
+    assert_eq!(
+        (res["title"].as_str(), res["subtitle"].as_str(), res["route"].as_str()),
+        (Some("Encrypted"), Some("Find a clear one"), Some("/page/wittytuner-encrypted"))
+    );
     // Every step has a Next to the following page and a Back to the one before.
     let route = |step: &str, id_: &str| {
         let m = r.m.clone();
         let rq = req(&[("tuner", json!(id)), ("step", json!(step))]);
         let id_ = id_.to_owned();
-        async move { rows_of2(&m, sources::SETUP_NAV, &rq).await.into_iter().find(|x| x["id"] == id_.as_str()).map(|x| x["route"].as_str().unwrap().to_owned()) }
+        async move {
+            rows_of2(&m, sources::SETUP_NAV, &rq)
+                .await
+                .into_iter()
+                .find(|x| x["id"] == id_.as_str())
+                .map(|x| x["route"].as_str().unwrap().to_owned())
+        }
     };
     let go = |p: &str| format!("/page/{p}?item={id}&name=Playlist");
     assert_eq!(route("channels", "next").await, Some(go("wittytuner-setup-try")));
@@ -705,10 +714,11 @@ async fn the_setup_wizard_steps_from_the_kind_to_the_end() {
 }
 
 /// The icons the SDUI 9 catalogue has (schemas/sdui/9/catalogue/icons.json).
+#[rustfmt::skip]
 const ICONS: &[&str] = &[
-    "album", "artist", "audiobook", "book", "calendar", "chart", "check", "clock", "close", "collection", "comic", "devices", "disc",
-    "download", "expand", "filter", "fire", "folder", "game", "globe", "grid", "guide", "heart", "history", "home", "info", "kids",
-    "library", "list", "live", "mic", "more", "movie", "music", "photo", "play", "plug", "plus", "podcast", "radio", "record", "search",
+    "album", "artist", "audiobook", "book", "calendar", "chart", "check", "clock", "close", "collection", "comic", "devices", "disc", "download",
+    "expand", "filter", "fire", "folder", "game", "globe", "grid", "guide", "heart", "history", "home", "info", "kids", "library",
+    "list", "live", "mic", "more", "movie", "music", "photo", "play", "plug", "plus", "podcast", "radio", "record", "search",
     "settings", "share", "show", "shuffle", "sort", "sparkles", "star", "tv", "user", "users", "video", "warning",
 ];
 
@@ -744,7 +754,8 @@ async fn the_pages_sources_commands_and_routes_agree_and_every_icon_exists() {
             let t = src["type"].as_str().unwrap();
             assert!(declared.contains(&t), "{t} is not declared");
             let decl = screens["sources"].as_array().unwrap().iter().find(|d| d["type"] == t).unwrap();
-            let names: Vec<&str> = decl["params"].as_array().map(|a| a.iter().map(|x| x["name"].as_str().unwrap()).collect()).unwrap_or_default();
+            let names: Vec<&str> =
+                decl["params"].as_array().map(|a| a.iter().map(|x| x["name"].as_str().unwrap()).collect()).unwrap_or_default();
             for k in src.keys().filter(|k| *k != "type") {
                 assert!(names.contains(&k.as_str()), "{t} has no param {k}");
             }
@@ -774,7 +785,15 @@ async fn the_pages_sources_commands_and_routes_agree_and_every_icon_exists() {
     // The setup is a chain of pages, each a step of the manifest's setup page.
     let manifest: Value = serde_json::from_str(include_str!("../../../witty.json")).unwrap();
     assert_eq!(manifest["extends"]["setup"][0]["run"]["page"], "wittytuner-setup");
-    for p in ["wittytuner-setup", "wittytuner-setup-details", "wittytuner-setup-channels", "wittytuner-setup-try", "wittytuner-setup-guide", "wittytuner-setup-done", "wittytuner-filter"] {
+    for p in [
+        "wittytuner-setup",
+        "wittytuner-setup-details",
+        "wittytuner-setup-channels",
+        "wittytuner-setup-try",
+        "wittytuner-setup-guide",
+        "wittytuner-setup-done",
+        "wittytuner-filter",
+    ] {
         assert!(pages.contains(&p), "{p}");
     }
 }
