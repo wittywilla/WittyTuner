@@ -40,13 +40,14 @@ fn over_the_air(c: &ChannelView) -> bool {
     c.driver == "network" || c.driver == "dvb"
 }
 
-/// The major part of an over-the-air number: "5" for "5.1" and "5-2".
-fn major(c: &ChannelView) -> Option<&str> {
+/// The over-the-air number, which names one programme of a station: "5.1" and "5-1" are the same,
+/// but "5.2" is another programme of that station and never stands in for "5.1".
+fn ota_number(c: &ChannelView) -> Option<String> {
     if !over_the_air(c) {
         return None;
     }
-    let m = c.number.split(['.', '-']).next().unwrap_or("").trim();
-    (!m.is_empty()).then_some(m)
+    let n = c.number.trim().replace('-', ".");
+    (!n.is_empty()).then_some(n)
 }
 
 /// The audio is one the server cannot play, so the channel would play without sound.
@@ -71,14 +72,14 @@ pub fn fill(all: &mut [ChannelView]) {
         return;
     }
     let mut by_call: HashMap<String, Vec<usize>> = HashMap::new();
-    let mut by_major: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut by_number: HashMap<String, Vec<usize>> = HashMap::new();
     let mut by_name: HashMap<String, Vec<usize>> = HashMap::new();
     for (i, c) in all.iter().enumerate().filter(|(_, c)| offerable(c)) {
         if !c.call_sign.is_empty() {
             by_call.entry(station_key(&c.call_sign)).or_default().push(i);
         }
-        if let Some(m) = major(c) {
-            by_major.entry(m).or_default().push(i);
+        if let Some(n) = ota_number(c) {
+            by_number.entry(n).or_default().push(i);
         }
         let k = name_key(c);
         if !k.is_empty() {
@@ -102,8 +103,8 @@ pub fn fill(all: &mut [ChannelView]) {
         if !c.call_sign.is_empty() {
             add(by_call.get(&station_key(&c.call_sign)), 0);
         }
-        if let Some(m) = major(c) {
-            add(by_major.get(m), 1);
+        if let Some(n) = ota_number(c) {
+            add(by_number.get(&n), 1);
         }
         let k = name_key(c);
         if !k.is_empty() {
@@ -149,7 +150,7 @@ mod tests {
         let mut enc = ch(1, "network", "7.1", "WSEVEN ATSC3", "WSEVEN", "encrypted");
         enc.atsc3 = true;
         let by_name = ch(2, "iptv", "9", "WSEVEN", "", "clear");
-        let by_number = ch(3, "network", "7.2", "Other", "", "clear");
+        let by_number = ch(3, "network", "7-1", "Other", "", "clear");
         let mut sick = ch(4, "network", "7.4", "WSEVEN", "WSEVEN", "clear");
         sick.health = "failing".into();
         let mut three = ch(5, "network", "7.3", "WSEVEN HD", "WSEVEN", "clear");
@@ -207,5 +208,15 @@ mod tests {
         assert_eq!(all[0].clear_alternatives, [1, 2, 3, 4, 5, 6, 7, 8]);
         let json = serde_json::to_value(&all[1]).unwrap();
         assert!(json.get("clearAlternatives").is_none(), "left out when empty");
+    }
+
+    #[test]
+    fn another_programme_of_the_station_is_not_an_alternative() {
+        let enc = ch(1, "network", "5.1", "Main", "", "encrypted");
+        let sub = ch(2, "network", "5.2", "Weather", "", "clear");
+        let same = ch(3, "network", "5-1", "Main HD", "", "clear");
+        let mut all = vec![enc, sub, same];
+        fill(&mut all);
+        assert_eq!(all[0].clear_alternatives, vec![3]);
     }
 }
