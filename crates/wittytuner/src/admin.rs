@@ -499,7 +499,7 @@ impl Manager {
     /// The Back and Next rows of a step, which follow the tuner being set up.
     pub fn setup_nav_rows(&self, id: i64, step: &str) -> Vec<Row> {
         let Ok(t) = self.tuner(id) else { return Vec::new() };
-        let (back, next): (Option<(&str, &str)>, Option<(&str, &str)>) = match step {
+        let (back, next): (Option<Hop>, Option<Hop>) = match step {
             "channels" => (Some((PAGE_SETUP, "Choose another tuner")), Some((PAGE_SETUP_TRY, "Next: try it"))),
             "try" => (Some((PAGE_SETUP_CHANNELS, "Back to the channels")), Some((PAGE_SETUP_GUIDE, "Next: the guide"))),
             "guide" => (Some((PAGE_SETUP_TRY, "Back to trying it")), Some((PAGE_SETUP_DONE, "Next: finish"))),
@@ -537,6 +537,9 @@ impl Manager {
         vec![name, place]
     }
 }
+
+/// A page to go to and what to call the way there.
+type Hop<'a> = (&'a str, &'a str);
 
 fn step_route(page: &str, t: &TunerView) -> String {
     format!("/page/{page}?item={}&name={}", t.id, escape(&t.name))
