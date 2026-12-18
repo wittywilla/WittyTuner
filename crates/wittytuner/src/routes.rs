@@ -46,7 +46,7 @@ pub fn busy() -> bool {
 }
 
 /// Administrators only.
-fn admin(cx: &Cx) -> Result<(), Problem> {
+pub(crate) fn admin(cx: &Cx) -> Result<(), Problem> {
     match cx.person() {
         Some(p) if p.admin => Ok(()),
         Some(_) => Err(Problem::new(403, "forbidden", "Administrators only", "")),

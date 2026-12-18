@@ -411,11 +411,13 @@ async fn the_screens_rows_draw_and_every_command_exists() {
     let screens: Value = serde_json::from_str(include_str!("../../../screens.json")).unwrap();
     let cmds = screens["commands"].as_array().unwrap().clone();
     let ops: Vec<&str> = cmds.iter().map(|c| c["op"].as_str().unwrap()).collect();
-    let api: Value = serde_json::from_str(include_str!("../../../api.json")).unwrap();
-    let api = serde_json::to_string(&api).unwrap();
+    // Every command is a uiCommand: no `call`, no route, and a handler registered under its name.
     for c in &cmds {
-        assert!(api.contains(&format!("\"operationId\":\"{}\"", c["call"].as_str().unwrap())), "{c}");
+        assert!(c.get("call").is_none() && c.get("path").is_none() && c.get("method").is_none(), "{c}");
+        let name = c["op"].as_str().unwrap().strip_prefix("wittytuner:").expect("the module's prefix");
+        assert!(crate::commands::NAMES.contains(&name), "{name}");
     }
+    assert_eq!(cmds.len(), crate::commands::NAMES.len());
     for op in [
         sources::CMD_ADD_FOUND,
         sources::CMD_ADD,
@@ -742,7 +744,7 @@ async fn the_pages_sources_commands_and_routes_agree_and_every_icon_exists() {
         walk(p["sections"].as_array().unwrap(), &mut all);
         for s in all {
             if let Some(op) = s["props"]["op"].as_str() {
-                assert!(ops.contains(&op) || op == "setup.skip", "{op} on {}", p["id"]);
+                assert!(ops.contains(&op) || op == "setup.skip" || op == "setup.done", "{op} on {}", p["id"]);
             }
             if let Some(to) = s["props"]["to"].as_str() {
                 assert!(pages.contains(&to.trim_start_matches("/page/")), "{to}");
@@ -842,4 +844,17 @@ fn the_stream_route_is_host_only() {
     let op = &api["paths"]["/stream/{slot}"]["get"];
     assert_eq!(op["x-witty-auth"], "host");
     assert!(!op.to_string().to_lowercase().contains("ticket"), "no ticket anywhere on the operation");
+}
+
+#[test]
+fn a_command_answers_with_an_answer_never_nothing() {
+    use crate::commands::{errors as answer_of_errors, options as options_of, refresh as answer_of_refresh};
+    assert_eq!(serde_json::to_value(answer_of_refresh("")).unwrap(), json!({"refresh": true}));
+    assert_eq!(serde_json::to_value(answer_of_refresh("Saved")).unwrap(), json!({"refresh": true, "message": "Saved", "tone": "success"}));
+    assert_eq!(serde_json::to_value(answer_of_errors("place", "Not found")).unwrap(), json!({"errors": {"place": "Not found"}}));
+    let q = witty::module::CommandRequest {
+        params: BTreeMap::from([("options".to_string(), json!({"host": "10.0.0.2"})), ("options.port".to_string(), json!(80))]),
+        ..Default::default()
+    };
+    assert_eq!(options_of(&q), BTreeMap::from([("host".to_string(), "10.0.0.2".to_string()), ("port".to_string(), "80".to_string())]));
 }

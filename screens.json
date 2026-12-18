@@ -56,7 +56,7 @@
     {
       "type": "wittytuner.addForm",
       "label": "Add a tuner",
-      "description": "The name and settings of one kind of tuner as controls for a Form whose command is wittytuner.tuner.add.",
+      "description": "The name and settings of one kind of tuner as controls for a Form whose command is wittytuner:tuner.add.",
       "icon": "tv",
       "yields": [
         "view"
@@ -342,7 +342,7 @@
     {
       "type": "wittytuner.guideForm",
       "label": "Add a guide source",
-      "description": "The name and place of one guide source as controls for a Form whose command is wittytuner.guide.add.",
+      "description": "The name and place of one guide source as controls for a Form whose command is wittytuner:guide.add.",
       "icon": "guide",
       "yields": [
         "view"
@@ -353,15 +353,13 @@
   ],
   "commands": [
     {
-      "op": "wittytuner.found.add",
+      "op": "wittytuner:found.add",
       "label": "Add this tuner",
-      "call": "tunerAddFound",
       "description": "Tuners: adds a tuner the network search found (item: its key)."
     },
     {
-      "op": "wittytuner.tuner.add",
+      "op": "wittytuner:tuner.add",
       "label": "Add the tuner",
-      "call": "tunerAddOfKind",
       "description": "Tuners: adds a tuner of one kind (item: the kind), with its name and settings as options.<key>.",
       "params": [
         {
@@ -377,33 +375,28 @@
       ]
     },
     {
-      "op": "wittytuner.tuner.remove",
+      "op": "wittytuner:tuner.remove",
       "label": "Remove",
-      "call": "tunerRemove",
       "description": "Tuners: removes a tuner (item: its ID) with its channels and guide."
     },
     {
-      "op": "wittytuner.tuner.refresh",
+      "op": "wittytuner:tuner.refresh",
       "label": "Read the channel list again",
-      "call": "tunerRefresh",
       "description": "Tuners: reads a tuner's channel list again (item: its ID)."
     },
     {
-      "op": "wittytuner.tuner.scan",
+      "op": "wittytuner:tuner.scan",
       "label": "Scan for channels",
-      "call": "tunerScan",
       "description": "Tuners: starts a channel scan (item: the tuner's ID)."
     },
     {
-      "op": "wittytuner.tuner.health",
+      "op": "wittytuner:tuner.health",
       "label": "Check every channel",
-      "call": "tunerHealthStart",
       "description": "Tuners: checks every enabled channel of a tuner (item: its ID)."
     },
     {
-      "op": "wittytuner.channel.enabled",
+      "op": "wittytuner:channel.enabled",
       "label": "Show or hide",
-      "call": "channelEnable",
       "description": "Tuners: shows or hides one channel (item: its ID).",
       "params": [
         {
@@ -414,9 +407,8 @@
       ]
     },
     {
-      "op": "wittytuner.guide.add",
+      "op": "wittytuner:guide.add",
       "label": "Add the guide source",
-      "call": "guideAdd",
       "description": "Guide: adds a guide source by its web address or a file on the server.",
       "params": [
         {
@@ -433,27 +425,23 @@
       ]
     },
     {
-      "op": "wittytuner.guide.remove",
+      "op": "wittytuner:guide.remove",
       "label": "Remove",
-      "call": "guideRemove",
       "description": "Guide: removes a guide source (item: its ID)."
     },
     {
-      "op": "wittytuner.guide.refresh",
+      "op": "wittytuner:guide.refresh",
       "label": "Read now",
-      "call": "guideRefresh",
       "description": "Guide: reads a guide source now (item: its ID)."
     },
     {
-      "op": "wittytuner.guide.automatch",
+      "op": "wittytuner:guide.automatch",
       "label": "Match channels to the guide",
-      "call": "guideAutomatch",
       "description": "Guide: matches the channels that have no hand-made match."
     },
     {
-      "op": "wittytuner.channel.guide",
+      "op": "wittytuner:channel.guide",
       "label": "Use this guide channel",
-      "call": "channelGuide",
       "description": "Guide: matches a channel (item: its ID) to a guide channel.",
       "params": [
         {
@@ -464,9 +452,8 @@
       ]
     },
     {
-      "op": "wittytuner.tuner.showAll",
+      "op": "wittytuner:tuner.showAll",
       "label": "Show or hide every channel",
-      "call": "tunerChannelsEnable",
       "description": "Tuners: shows or hides every channel of a tuner (item: its ID).",
       "params": [
         {
@@ -477,9 +464,8 @@
       ]
     },
     {
-      "op": "wittytuner.tuner.test",
+      "op": "wittytuner:tuner.test",
       "label": "Try a channel",
-      "call": "tunerTest",
       "description": "Tuners: tunes one channel for a few seconds and keeps what it found (item: the tuner's ID)."
     }
   ],
@@ -735,7 +721,7 @@
           "component": "Form",
           "props": {
             "title": "Settings",
-            "op": "wittytuner.tuner.add",
+            "op": "wittytuner:tuner.add",
             "item": "$item",
             "submitLabel": "Add"
           },
@@ -948,7 +934,7 @@
           "component": "Form",
           "props": {
             "title": "Settings",
-            "op": "wittytuner.tuner.add",
+            "op": "wittytuner:tuner.add",
             "item": "$item",
             "submitLabel": "Add"
           },
@@ -1183,7 +1169,7 @@
           "component": "Form",
           "props": {
             "title": "Add a guide source",
-            "op": "wittytuner.guide.add",
+            "op": "wittytuner:guide.add",
             "submitLabel": "Add"
           },
           "when": {
@@ -1288,7 +1274,7 @@
           "props": {
             "label": "Finish setup",
             "variant": "primary",
-            "op": "setup.skip",
+            "op": "setup.done",
             "params": {
               "module": "wittytuner",
               "step": "tv"

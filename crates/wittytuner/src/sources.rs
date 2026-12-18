@@ -73,35 +73,35 @@ pub const PAGE_SETUP_DONE: &str = "wittytuner-setup-done";
 pub const PAGE_ADD: &str = "wittytuner-add";
 
 /// The commands.
-pub const CMD_ADD_FOUND: &str = "wittytuner.found.add";
+pub const CMD_ADD_FOUND: &str = "wittytuner:found.add";
 /// Adds a tuner from the form.
 #[allow(dead_code)]
-pub const CMD_ADD: &str = "wittytuner.tuner.add";
+pub const CMD_ADD: &str = "wittytuner:tuner.add";
 /// Shows or hides every channel of a tuner.
-pub const CMD_SHOW_ALL: &str = "wittytuner.tuner.showAll";
+pub const CMD_SHOW_ALL: &str = "wittytuner:tuner.showAll";
 /// Tunes one channel for a few seconds.
-pub const CMD_TEST: &str = "wittytuner.tuner.test";
+pub const CMD_TEST: &str = "wittytuner:tuner.test";
 /// Removes a tuner.
-pub const CMD_REMOVE: &str = "wittytuner.tuner.remove";
+pub const CMD_REMOVE: &str = "wittytuner:tuner.remove";
 /// Reads a tuner's channels again.
-pub const CMD_REFRESH: &str = "wittytuner.tuner.refresh";
+pub const CMD_REFRESH: &str = "wittytuner:tuner.refresh";
 /// Scans for channels.
-pub const CMD_SCAN: &str = "wittytuner.tuner.scan";
+pub const CMD_SCAN: &str = "wittytuner:tuner.scan";
 /// Checks the channels.
-pub const CMD_HEALTH: &str = "wittytuner.tuner.health";
+pub const CMD_HEALTH: &str = "wittytuner:tuner.health";
 /// Shows or hides a channel.
-pub const CMD_CHANNEL: &str = "wittytuner.channel.enabled";
+pub const CMD_CHANNEL: &str = "wittytuner:channel.enabled";
 /// Adds a guide source.
 #[allow(dead_code)]
-pub const CMD_GUIDE_ADD: &str = "wittytuner.guide.add";
+pub const CMD_GUIDE_ADD: &str = "wittytuner:guide.add";
 /// Removes a guide source.
-pub const CMD_GUIDE_REMOVE: &str = "wittytuner.guide.remove";
+pub const CMD_GUIDE_REMOVE: &str = "wittytuner:guide.remove";
 /// Reads a guide source now.
-pub const CMD_GUIDE_REFRESH: &str = "wittytuner.guide.refresh";
+pub const CMD_GUIDE_REFRESH: &str = "wittytuner:guide.refresh";
 /// Matches channels to the guide.
-pub const CMD_AUTOMATCH: &str = "wittytuner.guide.automatch";
+pub const CMD_AUTOMATCH: &str = "wittytuner:guide.automatch";
 /// Matches one channel to a guide channel.
-pub const CMD_MATCH: &str = "wittytuner.channel.guide";
+pub const CMD_MATCH: &str = "wittytuner:channel.guide";
 
 /// One row of a source.
 pub type Row = BTreeMap<String, Value>;

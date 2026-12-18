@@ -8,6 +8,7 @@
 mod admin;
 mod alternatives;
 mod check;
+mod commands;
 mod fail;
 mod feature;
 mod guide;
@@ -28,7 +29,8 @@ async fn main() -> std::process::ExitCode {
     wittytuner_core::tls::install();
     let src = |name: &'static str| move |cx, req| sources::source(cx, name, req);
     let n = feature::NAME;
-    witty::Module::new()
+    let cmd = |name: &'static str| move |cx, req| commands::run(cx, name, req);
+    let m = witty::Module::new()
         .routes(routes::router())
         .busy(routes::busy)
         .source(sources::TUNERS, src(sources::TUNERS))
@@ -57,7 +59,6 @@ async fn main() -> std::process::ExitCode {
         .job("guide-refresh", routes::guide_job)
         .check("channels", routes::doctor)
         .quiesce(routes::quiesce)
-        .uninstall(routes::uninstall)
-        .run()
-        .await
+        .uninstall(routes::uninstall);
+    commands::NAMES.into_iter().fold(m, |m, name| m.command(name, cmd(name))).run().await
 }
