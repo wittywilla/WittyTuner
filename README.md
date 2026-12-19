@@ -79,7 +79,7 @@ On macOS and FreeBSD the server has no sandbox for a module's helper: it gets a 
 
 WittyTuner is a service (module API 6: WittyMediaServer `docs/MODULES-API6.md`):
 
-- **Its routes** (`integration.json`, package `api`) are mounted by the server at `/api/modules/wittytuner/…`: the tuners, their channels and checks, duplicate channels, the guide sources, and the first-run step. Every one but the encrypted-channels page (`/encrypted-help`, for anyone signed in) is an administrator's.
+- **Its routes** (`integration.json`, package `api`) are mounted by the server at `/api/v2/modules/wittytuner/…`: the tuners, their channels and checks, duplicate channels, the guide sources, and the first-run step. Every one but the encrypted-channels page (`/encrypted-help`, for anyone signed in) is an administrator's.
 - **Its own routes for the server** (`/tv/…`, never a person's): every channel for the guide, opening one within its tuner's limit (MPEG-TS handed over, or an address FFmpeg opens under the server's own rules), letting it go, looking at a playlist again, and what the server's guard saw. The server never takes WittyTuner's word that a channel is clear.
 - **Its data** is a SQLite database in its own folder (package `store`): tuners, channels and guide sources. A guide source is fetched here and handed to the server (the host API's `POST /tv/guide/{source}`), which keeps the guide.
 - **`sdui.json`** (written from package `ui`; `go test ./ui -update-sdui`) has its pages for every app, the Apple TV and Android TV apps among them: the tuners with what's on this network to add, one tuner's channels, and the first-run step. Their sources are answered by the service, and every row runs one of its own commands.

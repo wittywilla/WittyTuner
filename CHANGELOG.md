@@ -3,6 +3,19 @@
 What changed in WittyTuner, newest first. What changed before it had a repository of its own is in the
 [WittyMediaServer changelog](https://github.com/wittywilla/WittyMediaServer/blob/master/CHANGELOG.md).
 
+## Unreleased
+
+### What's new
+
+- **One source for every viewer of a channel.** A second viewer of a channel that is already playing joins it instead of taking another tuner or provider connection, so a tuner's limit counts channels, not viewers. A viewer who falls behind skips ahead and never holds the others up; a new viewer starts at the next PAT with the latest PAT and PMT first; the source closes five seconds after the last viewer leaves. Archive (catch-up) streams are still one per viewer.
+- **Channel lists stay fresh.** A job reads the channel lists of IPTV playlists, providers and network tuners again every day (setting "Read channel lists every (hours)", 0 turns it off).
+- **Dead channels hide themselves.** A light job opens each IPTV and provider channel every three days, one at a time and only while nothing is being watched. A channel that stays dead for three checks in a row is hidden ("Hidden because it stopped working") and shown again when it works. One you show yourself is never hidden again. Settings: "Look for dead channels every (days)" and "Hide a channel after this many dead checks".
+
+### What's changed
+
+- **On WittyModule `sdk/witty-0.10` 3d84495 (SDUI Answer).** The page commands are `wittytuner:<name>` (`wittytuner:tuner.add`), and every one is a `uiCommand` that answers 200 with an SDUI Answer: `refresh` where it used to say nothing, and a wrong field in `errors` so the form stays open.  The server's module routes are at `/api/v2/modules/wittytuner/…`.
+- **The stream is for the host alone.** `tv.tuner` `open` now answers only the stream's route: no ticket. The route is marked host-only, so apps and tickets can't reach it; only the host's own read does.
+
 ## 0.6.1
 
 ### What's fixed
@@ -72,7 +85,7 @@ The same release in technical detail (not shown in What's new).
 
 - Built on WittyModule 0.5.4 and module API 5; its workflows use WittyModule 0.5.4 and build the web part with it.
 - WittyLog: the service logs in the Live TV area at the level the server asks for, and declares its `tuner` log option in `module.json`. Repair: it answers `doctor.Check` with tuners and playlists whose channels failed their last health check.
-- **WittyTuner 0.4.0, module API 5: it owns its whole part of live TV.** The tuners, their channels and the guide sources move out of the server into WittyTuner's own database (starting empty: nothing is brought over), with its own routes at `/api/modules/wittytuner/…` for adding, checking, scanning and changing them, checking channels, duplicates and bulk changes, guide sources and the encrypted-channels page. It's a service now, so it keeps the tuners it opened, their limits, scans and channel checks; the server's guide, recordings and catch-up open channels through it (`/tv/…`) and watch every stream themselves. A guide source is fetched here and handed to the server, which keeps the guide. Settings → Live TV & tuners, the first-run step "tv" and the encrypted-channels page are its own web part, and `sdui.json` has pages for every app (the tuners, one tuner's channels, the first-run step), so the TV apps can set it up too. The old one-question-per-process helper protocol is gone. Needs the `data` permission and WittyModule 0.5.4.
+- **WittyTuner 0.4.0, module API 5: it owns its whole part of live TV.** The tuners, their channels and the guide sources move out of the server into WittyTuner's own database (starting empty: nothing is brought over), with its own routes at `/api/v2/modules/wittytuner/…` for adding, checking, scanning and changing them, checking channels, duplicates and bulk changes, guide sources and the encrypted-channels page. It's a service now, so it keeps the tuners it opened, their limits, scans and channel checks; the server's guide, recordings and catch-up open channels through it (`/tv/…`) and watch every stream themselves. A guide source is fetched here and handed to the server, which keeps the guide. Settings → Live TV & tuners, the first-run step "tv" and the encrypted-channels page are its own web part, and `sdui.json` has pages for every app (the tuners, one tuner's channels, the first-run step), so the TV apps can set it up too. The old one-question-per-process helper protocol is gone. Needs the `data` permission and WittyModule 0.5.4.
 - **Logging:** the helper's drivers now say what they did. They log with slog's text lines on stderr, with `cat=tv`, at the level the server asks for in `WITTYMODULE_LOG` (Debug when any `WITTYMODULE_LOG_TOPICS` are on), so how a stream's FFmpeg ended, frequencies with no signal and a crashed discovery reach the server's log instead of nowhere. An IPTV provider that refuses the account, or says it's expired, banned or disabled, is a warning there, with the tuner's name and why, and never the login.
 - **WittyTuner 0.3.0:** Fits WittyMediaServer 0.8.x. Catch-up from a source's archive, and Xtream Codes-style providers.
 - **Module API 4:** it carries `sdui.json`, written from `UI()` in Go with WittyModule's `sdui` kit and kept equal to it by a test. It holds only the theme scope, `wittytuner`: live TV, the guide, recordings and the tuner settings are the server's own pages, the helper reads no settings of its own, and it has nothing a card could show, so it declares no pages, menu entries, settings or sources. Needs WittyMediaServer 0.8.0-alpha or later.

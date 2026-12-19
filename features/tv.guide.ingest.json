@@ -1,0 +1,177 @@
+{
+  "$schema": "https://schemas.wittymediaserver.com/module/7/feature.json",
+  "name": "tv.guide.ingest",
+  "title": "TV guide ingest",
+  "version": "1.0.0",
+  "calls": [
+    {
+      "name": "ids",
+      "summary": "The guide's channel ids, for matching a channel to a guide by hand. At most 50,000, sorted by name without regard to case.",
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "response": {
+        "type": "array",
+        "maxItems": 50000,
+        "items": {
+          "type": "object",
+          "required": [
+            "id",
+            "name",
+            "source"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The XMLTV channel id."
+            },
+            "name": {
+              "type": "string"
+            },
+            "aliases": {
+              "type": "string",
+              "description": "Other display names, tab-separated: numbers and call signs are often among them."
+            },
+            "icon": {
+              "type": "string"
+            },
+            "source": {
+              "type": "string",
+              "description": "The tuner module's source id the guide came from."
+            },
+            "until": {
+              "type": "string",
+              "description": "Unix seconds of the last programme's end; absent when there are none."
+            }
+          }
+        }
+      },
+      "examples": [
+        {
+          "request": {},
+          "response": [
+            {
+              "id": "one.test",
+              "name": "Channel One",
+              "source": "1",
+              "until": "1767229200"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "put",
+      "summary": "One part of an XMLTV document for one source. Parts are sent in order, starting at 0. The part with last=true ends the document, and only then is the source's guide replaced. A document that stops…",
+      "request": {
+        "type": "object",
+        "required": [
+          "source",
+          "part",
+          "last",
+          "xmltv"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[0-9]{1,18}$",
+            "description": "The tuner module's source id: a whole number, written as a string, matching its channels' sourceId."
+          },
+          "part": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "last": {
+            "type": "boolean"
+          },
+          "xmltv": {
+            "type": "string",
+            "maxLength": 1048576,
+            "description": "The next slice of the document, as UTF-8 text."
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "accepted": {
+            "type": "boolean",
+            "description": "Set on every part but the last."
+          },
+          "programmes": {
+            "type": "integer",
+            "description": "On the last part: programmes kept."
+          },
+          "matched": {
+            "type": "object",
+            "description": "On the last part: tuner channel id → guide id, for channels matched by id or name.",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "examples": [
+        {
+          "request": {
+            "source": "1",
+            "part": 0,
+            "last": true,
+            "xmltv": "<?xml version=\"1.0\"?><tv><channel id=\"one.test\"><display-name>Channel One</display-name></channel><programme start=\"20260101000000 +0000\" stop=\"20260101010000 +0000\" channel=\"one.test\"><title>A Programme</title></programme></tv>"
+          },
+          "response": {
+            "programmes": 1,
+            "matched": {
+              "1": "one.test"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "forget",
+      "summary": "A source the tuner module removed: its channel ids and programmes go (BIM-153).",
+      "request": {
+        "type": "object",
+        "required": [
+          "source"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[0-9]{1,18}$",
+            "description": "The tuner module's source id: a whole number, written as a string, matching its channels' sourceId."
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "const": true
+          }
+        }
+      },
+      "examples": [
+        {
+          "request": {
+            "source": "1"
+          },
+          "response": {
+            "ok": true
+          }
+        }
+      ]
+    }
+  ]
+}

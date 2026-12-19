@@ -1,0 +1,34 @@
+[package]
+name = "wittytuner"
+description = "WittyTuner, a module for WittyMediaServer: live TV tuners, IPTV playlists, capture cards and guide data. It offers the shared feature tv.tuner and sends guide data to tv.guide.ingest."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+async-trait = "0.1.92"
+bytes = "1.12.2"
+flate2 = "1.1.11"
+futures-util = "0.3.34"
+getrandom = "0.4.4"
+jiff = "1.1.1"
+regex = "1.13.2"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "stream", "gzip"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt", "sync", "time", "fs"] }
+tracing = "0.1.45"
+witty = { git = "https://github.com/wittywilla/WittyModule", rev = "3d844958b591980be2765347568d422dd0e3b8c4" }
+wittytuner-core = { path = "../wittytuner-core" }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+witty-host = { git = "https://github.com/wittywilla/WittyModule", rev = "3d844958b591980be2765347568d422dd0e3b8c4" }
+witty-manifest = { git = "https://github.com/wittywilla/WittyModule", rev = "3d844958b591980be2765347568d422dd0e3b8c4" }
+jsonschema = { version = "0.30", default-features = false }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time", "fs", "test-util", "net", "io-util", "rt-multi-thread"] }
+
+[lints]
+workspace = true
