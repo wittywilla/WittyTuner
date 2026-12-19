@@ -13,12 +13,15 @@ use crate::{
     tests::{Rig, rig},
 };
 use futures_util::StreamExt;
-use wittytuner_core::{ByteStream, mpegts::{Guard, is_scrambled}};
 use std::{collections::BTreeMap, net::SocketAddr};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
     task::JoinHandle,
+};
+use wittytuner_core::{
+    ByteStream,
+    mpegts::{Guard, is_scrambled},
 };
 
 /// How many packets a fake stream holds: more than the guard needs to call a stream clear, and more than a
