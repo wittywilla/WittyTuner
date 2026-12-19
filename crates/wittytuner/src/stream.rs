@@ -5,11 +5,13 @@
 //! back an MPEG-TS route (`GET /stream/{slot}`, host-only) that the host's transcoder reads, once. The host
 //! watches every stream itself: it only believes what its own guard sees, so nothing here says a channel is clear.
 //! A stream that FFmpeg would have to open itself is brought to MPEG-TS by a copy through the host's FFmpeg
-//! (nothing is converted), so every stream the module gives is raw MPEG-TS.
+//! (nothing is converted), so every stream the module gives is raw MPEG-TS. A channel that is playing is
+//! opened once, however many watch it (`share.rs`): a slot is one viewer of an upstream.
 
 use crate::{
     fail::Fail,
     manager::{Held, Manager, lock, may_lead_home, web_guide},
+    share::{Fresh, Upstream, Viewer},
     store::{ChanRec, TunerRec, now},
 };
 use bytes::Bytes;
@@ -22,20 +24,29 @@ use std::{
     time::Duration,
 };
 use witty::web::Body;
-use wittytuner_core::{ByteStream, Channel, Recheck, Stream, error::is_encrypted, iptv::relay, mpegts::GuardHandle};
+use wittytuner_core::{Channel, Stream, error::is_encrypted, iptv::relay};
 
 /// How long a stream the host never fetched is held.
 const UNTAKEN: Duration = Duration::from_secs(90);
 
-/// A stream the host holds, from its opening to its release.
+/// A viewer the host holds, from its opening to its release. Several slots can share one upstream.
 pub struct Slot {
     pub(crate) tuner: i64,
     pub(crate) channel: i64,
-    pub(crate) reader: Option<ByteStream>,
-    pub(crate) guard: Option<GuardHandle>,
-    pub(crate) recheck: Option<Recheck>,
+    pub(crate) up: Arc<Upstream>,
     pub(crate) taken: bool,
-    pub(crate) _held: Held,
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.up.leave();
+    }
+}
+
+/// What a request to open found: a channel opened for it, or one already playing.
+enum Got {
+    Fresh(Box<Opened>),
+    Shared(Arc<Upstream>),
 }
 
 /// An opened stream, before it has a slot.
@@ -93,7 +104,7 @@ pub struct SourceStatus {
 
 /// A stream that ends, releases its slot.
 struct Release {
-    inner: ByteStream,
+    inner: Viewer,
     slots: Arc<std::sync::Mutex<std::collections::HashMap<String, Slot>>>,
     id: String,
 }
@@ -101,7 +112,7 @@ struct Release {
 impl FStream for Release {
     type Item = std::io::Result<Bytes>;
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        self.inner.as_mut().poll_next(cx)
+        Pin::new(&mut self.inner).poll_next(cx)
     }
 }
 
@@ -229,11 +240,66 @@ impl Manager {
         self.store.flush_soon();
     }
 
+    /// A channel that is playing already, if there is one: the next viewer joins it, and no tuner is taken.
+    /// It is refused as a fresh open would be, when the channel has since turned out to be encrypted or its tuner was turned off.
+    fn attach(&self, channel: i64) -> Result<Option<Arc<Upstream>>, Fail> {
+        let Some(up) = lock(&self.ups).get(&channel).cloned() else { return Ok(None) };
+        let (t, c) = self.find(channel)?;
+        let enc = c.encrypted();
+        if !enc.is_empty() {
+            return Err(Fail::Encrypted(enc));
+        }
+        if !t.enabled {
+            return Err(Fail::bad("that tuner is turned off"));
+        }
+        Ok(up.try_join().then_some(up))
+    }
+
+    /// Joins the channel if it is playing, else opens it (within its tuner's limit).
+    async fn acquire(&self, channel: i64, start: i64, end: i64) -> Result<Got, Fail> {
+        if start == 0
+            && let Some(up) = self.attach(channel)?
+        {
+            tracing::debug!(topic = "tuner", channel, "another viewer joined a channel that is playing");
+            return Ok(Got::Shared(up));
+        }
+        Ok(Got::Fresh(Box::new(self.open_channel(channel, start, end).await?)))
+    }
+
+    /// Makes what an open gave into an upstream with its first viewer. If someone opened the same channel
+    /// meanwhile, this one is dropped (freeing its tuner) and the viewer joins theirs.
+    fn upstream_of(&self, o: Opened, shared: bool) -> Arc<Upstream> {
+        let limits = *lock(&self.share);
+        let mut map = lock(&self.ups);
+        if shared
+            && let Some(up) = map.get(&o.chan.id).cloned()
+            && up.try_join()
+        {
+            return up;
+        }
+        let f = Fresh {
+            tuner: o.tuner.id,
+            channel: o.chan.id,
+            verified: o.stream.verified,
+            home: o.home,
+            recheck: o.stream.recheck,
+            guard: o.stream.guard,
+            reader: o.stream.reader,
+            held: o.held,
+        };
+        let up = Upstream::new(f, shared, limits, &self.ups);
+        if shared {
+            map.insert(o.chan.id, up.clone());
+        }
+        up
+    }
+
     /// Opens a channel (or a stretch of its archive), trying `backups` in order when it won't open (never
-    /// from the archive). If none opens, the channel's own refusal is the answer.
+    /// from the archive). If none opens, the channel's own refusal is the answer. A channel that is playing
+    /// is joined, not opened again; an archive is always the viewer's own.
     pub async fn open(self: &Arc<Self>, channel: i64, start: i64, end: i64, backups: &[i64]) -> Result<OpenAnswer, Fail> {
         self.learn().await;
-        let mut got = self.open_channel(channel, start, end).await;
+        let mut got = self.acquire(channel, start, end).await;
         if let Err(first) = &got
             && start == 0
             && !matches!(first, Fail::NotFound | Fail::Stopping)
@@ -241,7 +307,7 @@ impl Manager {
             let first = first.clone();
             let mut found = None;
             for b in backups.iter().filter(|b| **b != channel) {
-                match self.open_channel(*b, 0, 0).await {
+                match self.acquire(*b, 0, 0).await {
                     Ok(o) => {
                         tracing::info!(topic = "tuner", channel, backup = *b, "a channel didn't open, so its backup is playing");
                         found = Some(o);
@@ -252,26 +318,20 @@ impl Manager {
             }
             got = found.map(Ok).unwrap_or(Err(first));
         }
-        let o = got?;
+        let up = match got? {
+            Got::Shared(up) => up,
+            Got::Fresh(o) => self.upstream_of(*o, start == 0),
+        };
         let id = slot_id(self.seq.fetch_add(1, Ordering::Relaxed));
         let ans = OpenAnswer {
             slot: id.clone(),
-            channel: o.chan.id,
+            channel: up.channel,
             route: format!("/stream/{id}"),
-            verified: o.stream.verified,
-            recheck: o.stream.recheck.is_some(),
-            home: o.home,
+            verified: up.verified,
+            recheck: up.recheck.is_some(),
+            home: up.home,
         };
-        let slot = Slot {
-            tuner: o.tuner.id,
-            channel: o.chan.id,
-            reader: o.stream.reader,
-            guard: o.stream.guard,
-            recheck: o.stream.recheck,
-            taken: false,
-            _held: o.held,
-        };
-        lock(&self.slots).insert(id.clone(), slot);
+        lock(&self.slots).insert(id.clone(), Slot { tuner: up.tuner, channel: up.channel, up, taken: false });
         // Nobody who never fetches it holds a tuner for ever.
         let me = self.clone();
         tokio::spawn(async move {
@@ -284,19 +344,23 @@ impl Manager {
         Ok(ans)
     }
 
-    /// The body of `GET /stream/{slot}`: the opened channel's MPEG-TS, once. Ending the request ends the
-    /// stream and frees the tuner.
+    /// The body of `GET /stream/{slot}`: the opened channel's MPEG-TS, once. Ending the request ends this
+    /// viewer; the channel's upstream closes when its last viewer has gone.
     pub fn stream_body(&self, id: &str) -> Result<Body, Fail> {
-        let reader = {
+        let up = {
             let mut s = lock(&self.slots);
-            let slot = s.get_mut(id).filter(|x| !x.taken && x.reader.is_some()).ok_or(Fail::NotFound)?;
+            let slot = s.get_mut(id).filter(|x| !x.taken).ok_or(Fail::NotFound)?;
             slot.taken = true;
-            if let Some(g) = &slot.guard {
-                g.bypass(); // the host's own look is the one that counts
-            }
-            slot.reader.take().ok_or(Fail::NotFound)?
+            slot.up.clone()
         };
-        Ok(Body::from_stream(Release { inner: reader, slots: self.slots.clone(), id: id.to_string() }))
+        let inner = match up.subscribe() {
+            Ok(v) => v,
+            Err(e) => {
+                lock(&self.slots).remove(id);
+                return Err(e);
+            }
+        };
+        Ok(Body::from_stream(Release { inner, slots: self.slots.clone(), id: id.to_string() }))
     }
 
     /// Lets a slot go. Doing it again does no harm.
@@ -309,7 +373,7 @@ impl Manager {
         let (r, channel) = {
             let s = lock(&self.slots);
             let slot = s.get(id).ok_or(Fail::NotFound)?;
-            (slot.recheck.clone().ok_or(Fail::NotFound)?, slot.channel)
+            (slot.up.recheck.clone().ok_or(Fail::NotFound)?, slot.channel)
         };
         let out = r().await;
         if !out.why.is_empty() {

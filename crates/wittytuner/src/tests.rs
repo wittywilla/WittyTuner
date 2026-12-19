@@ -20,11 +20,11 @@ use std::{
 use wittytuner_core::ChannelView;
 
 #[derive(Default)]
-struct Fake {
+pub(crate) struct Fake {
     ids: Mutex<Vec<GuideId>>,
     puts: Mutex<Vec<(String, u32, bool, String)>>,
     forgotten: Mutex<Vec<String>>,
-    changed: Mutex<u32>,
+    pub(crate) changed: Mutex<u32>,
     demo: bool,
 }
 
@@ -52,18 +52,18 @@ impl Host for Fake {
     }
 }
 
-const PLAYLIST: &str = "#EXTM3U\n\
+pub(crate) const PLAYLIST: &str = "#EXTM3U\n\
 #EXTINF:-1 tvg-id=\"one.example\" tvg-chno=\"1\" tvg-name=\"Channel One\" group-title=\"News\",Channel One\nhttp://192.0.2.10/one.ts\n\
 #EXTINF:-1 tvg-chno=\"2\" tvg-name=\"Channel Two HD\" group-title=\"News\",Channel Two HD\nhttp://192.0.2.10/two.ts\n\
 #EXTINF:-1 tvg-chno=\"3\",Channel Three\nhttp://192.0.2.10/three.ts\n";
 
-struct Rig {
-    m: Arc<Manager>,
-    host: Arc<Fake>,
-    dir: tempfile::TempDir,
+pub(crate) struct Rig {
+    pub(crate) m: Arc<Manager>,
+    pub(crate) host: Arc<Fake>,
+    pub(crate) dir: tempfile::TempDir,
 }
 
-fn rig_with(host: Fake) -> Rig {
+pub(crate) fn rig_with(host: Fake) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let host = Arc::new(host);
     let store = Store::open(Some(dir.path().join("data"))).unwrap();
@@ -71,12 +71,12 @@ fn rig_with(host: Fake) -> Rig {
     Rig { m, host, dir }
 }
 
-fn rig() -> Rig {
+pub(crate) fn rig() -> Rig {
     rig_with(Fake::default())
 }
 
 impl Rig {
-    fn file(&self, name: &str, text: &str) -> String {
+    pub(crate) fn file(&self, name: &str, text: &str) -> String {
         let p = self.dir.path().join(name);
         std::fs::write(&p, text).unwrap();
         p.to_string_lossy().into_owned()
@@ -91,7 +91,7 @@ impl Rig {
         });
     }
 
-    async fn tuner(&self) -> i64 {
+    pub(crate) async fn tuner(&self) -> i64 {
         let p = self.file("list.m3u", PLAYLIST);
         let o = BTreeMap::from([("playlist".to_string(), p)]);
         self.m.create("iptv", "Playlist", o, true, 0).await.unwrap().id

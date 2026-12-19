@@ -114,6 +114,22 @@
         "every": "30m",
         "timeout": "15m",
         "byHand": true
+      },
+      {
+        "id": "channels-refresh",
+        "label": "Read channel lists again",
+        "process": "main",
+        "every": "1h",
+        "timeout": "15m",
+        "byHand": true
+      },
+      {
+        "id": "channels-health",
+        "label": "Find channels that stopped working",
+        "process": "main",
+        "every": "6h",
+        "timeout": "4h",
+        "byHand": true
       }
     ],
     "checks": [

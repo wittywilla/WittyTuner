@@ -5,6 +5,12 @@ What changed in WittyTuner, newest first. What changed before it had a repositor
 
 ## Unreleased
 
+### What's new
+
+- **One source for every viewer of a channel.** A second viewer of a channel that is already playing joins it instead of taking another tuner or provider connection, so a tuner's limit counts channels, not viewers. A viewer who falls behind skips ahead and never holds the others up; a new viewer starts at the next PAT with the latest PAT and PMT first; the source closes five seconds after the last viewer leaves. Archive (catch-up) streams are still one per viewer.
+- **Channel lists stay fresh.** A job reads the channel lists of IPTV playlists, providers and network tuners again every day (setting "Read channel lists every (hours)", 0 turns it off).
+- **Dead channels hide themselves.** A light job opens each IPTV and provider channel every three days, one at a time and only while nothing is being watched. A channel that stays dead for three checks in a row is hidden ("Hidden because it stopped working") and shown again when it works. One you show yourself is never hidden again. Settings: "Look for dead channels every (days)" and "Hide a channel after this many dead checks".
+
 ### What's changed
 
 - **On WittyModule `sdk/witty-0.10` 3c0665c (SDUI phase 1).** The page commands are `wittytuner:<name>` (`wittytuner:tuner.add`), and every one is a `uiCommand` that answers 200 with an SDUI Answer: `refresh` where it used to say nothing, and a wrong field in `errors` so the form stays open.  The server's module routes are at `/api/v2/modules/wittytuner/…`.

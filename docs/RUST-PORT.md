@@ -26,7 +26,7 @@ a log line shown to people (`fail::public_text`); refusals are `encrypted`, `bus
 clients use rustls with `ring` only (no aws-lc), so it builds for Windows without a C toolchain.
 
 Idle costs nothing: no timer runs when nothing is tuned. The process starts on demand and stops after 2 minutes idle
-(`busy()` is true only while a stream, scan, check or guide read runs). The guide refreshes from a manifest job every 30
+(`busy()` is true only while a stream (its upstream too, for the grace after the last viewer), scan, check or guide read runs). The guide refreshes from a manifest job every 30
 minutes, which reads only the sources due (default every 12 hours).
 
 ## Rows
@@ -94,6 +94,22 @@ minutes, which reads only the sources due (default every 12 hours).
 | TUN-106, 107 web and SDUI-writer scripts | not applicable | No web bundle and no TypeScript writer remain. |
 | TUN-108 help text | done | `help.rs`, with a checked date, no product names. |
 | TUN-109 internet playlist names | done | `guide::place_of` shows only the scheme and host; a playlist from the internet may only name web addresses. |
+
+## Beyond Go
+
+Features the Go module never had. One line each, with the tests that prove them.
+
+- **One upstream per channel (`share.rs`).** A second viewer of a playing channel joins its source, so it takes no tuner and no provider connection; the tuner limit counts upstreams, not viewers. `two_viewers_of_one_channel_use_one_tuner`, `a_new_channel_is_refused_when_tuners_are_full_but_another_viewer_of_a_playing_one_is_not`.
+- **Archive streams stay one per viewer.** `an_archive_is_one_per_viewer`.
+- **A slow viewer never stalls a fast one.** Each viewer has a bounded queue (4 MiB); one that falls behind drops its backlog and starts again at the next PAT. `a_slow_viewer_skips_ahead_and_never_stalls_a_fast_one`.
+- **A late joiner starts decodable.** It waits for the next PAT and gets the latest PAT and PMT first; with no PAT in sight it starts anyway with the tables it knows. `a_late_joiners_first_bytes_are_the_tables`, `a_viewer_with_no_pat_in_sight_starts_anyway`, `unaligned_bytes_are_cut_into_whole_packets`.
+- **The upstream closes after the last viewer and a 5 second grace.** One sleep that starts when the last viewer goes (no timer while idle); a viewer who returns inside it cancels it. `the_upstream_closes_after_the_last_viewer_and_the_grace_period`.
+- **A source that ends or fails ends every viewer and frees its tuner at once.** `a_source_that_ends_ends_every_viewer_and_frees_the_tuner`; a channel found encrypted is not joined (`a_channel_that_turns_out_to_be_encrypted_is_not_joined`).
+- **Scheduled channel-list refresh (job `channels-refresh`, hourly tick).** Playlists, providers and network tuners are read again when their list is older than the setting `channelRefreshHours` (default 24, 0 is off). `a_stale_channel_list_is_read_again_by_the_job`.
+- **Scheduled health pass (job `channels-health`, 6 hourly tick).** A light pass over IPTV and provider channels every `healthCheckDays` (default 3, 0 is off): one channel at a time, only while nothing is open, never on a tuner that streams only one channel, stalest first; a source where every channel fails is taken to be down and counts for nothing. `a_pass_tries_nothing_while_a_channel_plays`, `a_pass_never_takes_a_tuners_last_stream_and_waits_for_its_interval`, `a_source_that_is_down_hides_nothing`.
+- **Dead channels hide themselves and come back.** Dead for `hideDeadAfterPasses` passes in a row (default 3, 0 never hides) hides a channel ("Hidden because it stopped working"); a pass that finds it alive shows it again. `a_dead_channel_is_hidden_after_enough_passes_and_comes_back`.
+- **An administrator's override sticks.** Showing a channel the module hid keeps it shown for good; a channel hidden by hand is never shown by the module. `an_admin_override_sticks_and_a_manual_hide_stays`.
+- **The schedule is declared.** The jobs and the three settings are in `witty.json` and `settings.json`; the defaults match the code. `the_schedule_is_declared_with_settings_that_match_the_defaults`.
 
 ## Gaps in the contracts
 

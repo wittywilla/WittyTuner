@@ -17,11 +17,15 @@ mod help;
 mod host;
 mod manager;
 mod routes;
+mod schedule;
+mod share;
 mod sources;
 mod store;
 mod stream;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_beyond;
 
 // One thread is enough for work that is mostly waiting, and it keeps the module small.
 #[tokio::main(flavor = "current_thread")]
@@ -57,6 +61,8 @@ async fn main() -> std::process::ExitCode {
         .feature(n, "note", feature::note)
         .feature(n, "status", feature::status)
         .job("guide-refresh", routes::guide_job)
+        .job("channels-refresh", routes::refresh_job)
+        .job("channels-health", routes::health_job)
         .check("channels", routes::doctor)
         .quiesce(routes::quiesce)
         .uninstall(routes::uninstall);

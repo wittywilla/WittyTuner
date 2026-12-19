@@ -19,6 +19,30 @@
       "minimum": 1,
       "maximum": 168
     },
+    "channelRefreshHours": {
+      "type": "integer",
+      "title": "Read channel lists every (hours)",
+      "description": "How long to wait before an IPTV playlist, a provider or a network tuner is asked for its channels again, so new channels appear and addresses that changed keep working. 0 turns it off. Nothing runs between reads.",
+      "default": 24,
+      "minimum": 0,
+      "maximum": 168
+    },
+    "healthCheckDays": {
+      "type": "integer",
+      "title": "Look for dead channels every (days)",
+      "description": "How often a light check opens each channel of an IPTV playlist or provider, one at a time and only while nothing is being watched. It never takes the last stream a provider allows. 0 turns it off.",
+      "default": 3,
+      "minimum": 0,
+      "maximum": 30
+    },
+    "hideDeadAfterPasses": {
+      "type": "integer",
+      "title": "Hide a channel after this many dead checks",
+      "description": "A channel that does not answer this many checks in a row is hidden, and shown again when it works. One you show yourself is never hidden again. 0 never hides.",
+      "default": 3,
+      "minimum": 0,
+      "maximum": 20
+    },
     "demoTuner": {
       "type": "boolean",
       "title": "Allow the demo tuner",

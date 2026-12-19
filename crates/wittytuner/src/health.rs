@@ -60,7 +60,16 @@ pub async fn read_some(reader: &mut ByteStream, need: usize) -> Result<usize, St
 impl Manager {
     /// Opens a channel the way watching it would, makes sure something arrives, and keeps the answer.
     pub async fn check_channel(&self, id: i64) -> Result<(), Fail> {
-        let r = tokio::time::timeout(CHECK_TIME, async {
+        self.check_channel_within(id, CHECK_TIME).await
+    }
+
+    /// As `check_channel`, giving up after `within`. A channel that is playing already answers for itself, and no tuner is taken.
+    pub(crate) async fn check_channel_within(&self, id: i64, within: Duration) -> Result<(), Fail> {
+        if lock(&self.ups).get(&id).is_some_and(|u| u.flowing()) {
+            self.note_health(id, None);
+            return Ok(());
+        }
+        let r = tokio::time::timeout(within, async {
             let mut o = self.open_channel(id, 0, 0).await?;
             let Some(reader) = o.stream.reader.as_mut() else { return Ok(()) };
             read_some(reader, 188 * 64).await.map(drop).map_err(Fail::Bad)

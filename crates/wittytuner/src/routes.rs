@@ -18,7 +18,7 @@ use std::{
 };
 use witty::{
     Cx, Problem,
-    module::{CheckResult, JobRun, Uninstall},
+    module::{CheckResult, JobRun, JobRunWhy, Uninstall},
     web::{Body, Json, Path, Query, Response, Router, StatusCode, delete, get, header, post, put},
 };
 
@@ -398,6 +398,22 @@ pub fn router() -> Router {
 /// The guide-refresh job: reads the sources that are due, then lets the process rest.
 pub async fn guide_job(cx: Cx, _run: JobRun) -> Result<(), Problem> {
     app(Some(&cx))?.refresh_due().await;
+    Ok(())
+}
+
+/// The channels-refresh job: reads the channel lists that are stale, then lets the process rest.
+pub async fn refresh_job(cx: Cx, run: JobRun) -> Result<(), Problem> {
+    let a = app(Some(&cx))?;
+    let p = a.host.prefs().await;
+    a.refresh_stale(p.refresh_hours, run.why == JobRunWhy::Hand).await;
+    Ok(())
+}
+
+/// The channels-health job: a light pass over the providers' channels that are due.
+pub async fn health_job(cx: Cx, run: JobRun) -> Result<(), Problem> {
+    let a = app(Some(&cx))?;
+    let p = a.host.prefs().await;
+    a.health_pass(p.health_days, p.dead_passes, run.why == JobRunWhy::Hand).await;
     Ok(())
 }
 

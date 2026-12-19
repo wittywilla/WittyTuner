@@ -50,11 +50,17 @@ pub struct Prefs {
     pub guide_hours: i64,
     /// The demo tuner may be added.
     pub demo: bool,
+    /// Hours between reads of a playlist's or tuner's channel list; 0 is off.
+    pub refresh_hours: i64,
+    /// Days between health passes over a provider's channels; 0 is off.
+    pub health_days: i64,
+    /// Passes in a row a channel must be dead before it is hidden; 0 never hides.
+    pub dead_passes: i64,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { streams_at_once: 2, guide_hours: 12, demo: false }
+        Prefs { streams_at_once: 2, guide_hours: 12, demo: false, refresh_hours: 24, health_days: 3, dead_passes: 3 }
     }
 }
 
@@ -130,6 +136,15 @@ impl Host for CxHost {
             }
             if let Some(n) = s.values.get("guideRefreshHours").and_then(Value::as_i64) {
                 p.guide_hours = n.clamp(1, 168);
+            }
+            if let Some(n) = s.values.get("channelRefreshHours").and_then(Value::as_i64) {
+                p.refresh_hours = n.clamp(0, 168);
+            }
+            if let Some(n) = s.values.get("healthCheckDays").and_then(Value::as_i64) {
+                p.health_days = n.clamp(0, 30);
+            }
+            if let Some(n) = s.values.get("hideDeadAfterPasses").and_then(Value::as_i64) {
+                p.dead_passes = n.clamp(0, 20);
             }
             if let Some(b) = s.values.get("demoTuner").and_then(Value::as_bool) {
                 p.demo = b;

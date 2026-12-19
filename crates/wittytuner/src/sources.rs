@@ -417,7 +417,9 @@ impl Manager {
                 if v.security == "encrypted" {
                     sub.push("Encrypted: can't be played here".to_string());
                 }
-                if v.health == "failing" {
+                if c.auto_hidden {
+                    sub.push("Hidden because it stopped working. Show it to keep it".to_string());
+                } else if v.health == "failing" {
                     sub.push(format!("Not working{}", if v.health_msg.is_empty() { String::new() } else { format!(": {}", v.health_msg) }));
                 }
                 if c.missing {

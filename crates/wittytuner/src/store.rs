@@ -44,6 +44,8 @@ pub struct TunerRec {
     pub last_scan: Option<i64>,
     /// Words about why it last failed.
     pub last_error: String,
+    /// When its channel list was last read (by hand or by the scheduled refresh).
+    pub last_refresh: Option<i64>,
 }
 
 /// One channel of a tuner.
@@ -74,9 +76,30 @@ pub struct ChanRec {
     pub epg_score: i64,
     /// What it went by: source, manual, remembered or what an automatic match used.
     pub epg_how: String,
+    /// Scheduled health passes in a row that found it dead.
+    pub fails: u32,
+    /// When a scheduled health pass last counted it (0: never).
+    pub pass_at: i64,
+    /// Hidden by the module because it stayed dead; it comes back by itself when it works again.
+    pub auto_hidden: bool,
+    /// An administrator showed it after the module hid it, so the module never hides it again.
+    pub keep: bool,
 }
 
 impl ChanRec {
+    /// An administrator shows or hides it. Showing what the module hid is an override that sticks: it is
+    /// never hidden for being dead again. Hiding it is the administrator's own choice, so it is no longer the module's.
+    pub fn set_shown(&mut self, on: bool) {
+        if on && self.auto_hidden {
+            self.keep = true;
+            self.fails = 0;
+        } else if !on {
+            self.keep = false;
+        }
+        self.auto_hidden = false;
+        self.enabled = on;
+    }
+
     /// Why it is encrypted, as far as anything knows.
     pub fn encrypted(&self) -> String {
         if !self.ch.encrypted.is_empty() { self.ch.encrypted.clone() } else { self.seen_encrypted.clone() }

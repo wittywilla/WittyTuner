@@ -82,6 +82,9 @@ pub struct ChannelRow {
     pub missing: bool,
     /// May be recorded.
     pub can_record: bool,
+    /// The module hid it because it stayed dead.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub auto_hidden: bool,
     /// How sure the guide match is.
     pub epg_score: i64,
     /// What the match went by.
@@ -151,6 +154,9 @@ pub struct Manager {
     pub(crate) health: Mutex<HashMap<i64, crate::health::HealthState>>,
     pub(crate) health_tasks: Mutex<HashMap<i64, JoinHandle<()>>>,
     pub(crate) slots: Arc<Mutex<HashMap<String, crate::stream::Slot>>>,
+    /// The channels playing now, each opened once for all its viewers.
+    pub(crate) ups: Arc<crate::share::Upstreams>,
+    pub(crate) share: Mutex<crate::share::ShareLimits>,
     pub(crate) seq: AtomicU64,
     pub(crate) guide_cache: Mutex<Option<(Instant, Arc<crate::guide::GuideIndex>)>>,
     pub(crate) fetching: Mutex<HashSet<i64>>,
@@ -201,6 +207,8 @@ impl Manager {
             health: Mutex::default(),
             health_tasks: Mutex::default(),
             slots: Arc::default(),
+            ups: Arc::default(),
+            share: Mutex::default(),
             seq: AtomicU64::new(1),
             guide_cache: Mutex::default(),
             fetching: Mutex::default(),
@@ -213,6 +221,7 @@ impl Manager {
     /// Says whether anything is going on that nobody is waiting for, so the process isn't stopped for idleness.
     pub fn busy(&self) -> bool {
         !lock(&self.slots).is_empty()
+            || !lock(&self.ups).is_empty()
             || lock(&self.scans).values().any(|s| s.running)
             || lock(&self.health).values().any(|h| h.running)
             || !lock(&self.fetching).is_empty()
@@ -227,6 +236,10 @@ impl Manager {
             t.abort();
         }
         lock(&self.slots).clear();
+        let open: Vec<_> = lock(&self.ups).values().cloned().collect();
+        for u in open {
+            u.close();
+        }
         let sources: Vec<_> = lock(&self.sources).drain().map(|(_, s)| s).collect();
         for s in sources {
             let _ = s.close().await;
@@ -451,6 +464,10 @@ impl Manager {
         self.store.remove_channels_file(id);
         let _ = self.store.flush();
         lock(&self.slots).retain(|_, s| s.tuner != id);
+        let open: Vec<_> = lock(&self.ups).values().filter(|u| u.tuner == id).cloned().collect();
+        for u in open {
+            u.close();
+        }
         self.forget_source(id).await;
         if let Err(e) = self.host.guide_forget(&id.to_string()).await {
             tracing::warn!(topic = "tuner", "the guide of a removed tuner stayed: {e}");
@@ -485,6 +502,11 @@ impl Manager {
         let added = self.save_channels(id, list);
         tracing::info!(topic = "tuner", tuner = id, new = added, "tuner channels read");
         self.set_error(id, "");
+        self.store.change(|st, _, _| {
+            if let Some(t) = st.tuners.iter_mut().find(|t| t.id == id) {
+                t.last_refresh = Some(now());
+            }
+        });
         self.ensure_guide(id, &*s);
         self.host.channels_changed().await;
         Ok(())
@@ -613,6 +635,7 @@ impl Manager {
             language: c.ch.language.clone(),
             country: c.ch.country.clone(),
             missing: c.missing_since != 0,
+            auto_hidden: c.auto_hidden,
             can_record,
             epg_score: if c.ch.epg_id.is_empty() {
                 0
@@ -648,7 +671,7 @@ impl Manager {
             let mut n = 0;
             for (t, list) in ch.iter_mut() {
                 for c in list.iter_mut().filter(|c| set.contains(&c.id)) {
-                    c.enabled = on;
+                    c.set_shown(on);
                     n += 1;
                     dirty.insert(*t);
                 }
@@ -664,7 +687,7 @@ impl Manager {
         self.tuner_rec(tuner)?;
         self.store.change(|_, ch, dirty| {
             for c in ch.entry(tuner).or_default() {
-                c.enabled = on;
+                c.set_shown(on);
             }
             dirty.insert(tuner);
         });
