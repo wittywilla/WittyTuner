@@ -2,8 +2,8 @@
 // Copyright (C) 2026 WittyWilla and contributors
 
 //! Opening channels, within each tuner's limit. WittyTV asks for a channel through `tv.tuner` `open`, and gets
-//! back an MPEG-TS route (`GET /stream/{slot}`, host-only) that the host's transcoder reads, once. The module's
-//! own guard watches what it reads, and a channel found clear (or scrambled) by playing it is marked so (`share.rs`).
+//! back an MPEG-TS route (`GET /stream/{slot}`, host-only) that the host's transcoder reads, once. The host
+//! watches every stream itself: it only believes what its own guard sees, so nothing here says a channel is clear.
 //! A stream that FFmpeg would have to open itself is brought to MPEG-TS by a copy through the host's FFmpeg
 //! (nothing is converted), so every stream the module gives is raw MPEG-TS. A channel that is playing is
 //! opened once, however many watch it (`share.rs`): a slot is one viewer of an upstream.
@@ -11,7 +11,7 @@
 use crate::{
     fail::Fail,
     manager::{Held, Manager, lock, may_lead_home, web_guide},
-    share::{Fresh, Noter, Upstream, Viewer},
+    share::{Fresh, Upstream, Viewer},
     store::{ChanRec, TunerRec, now},
 };
 use bytes::Bytes;
@@ -284,11 +284,6 @@ impl Manager {
             home: o.home,
             recheck: o.stream.recheck,
             guard: o.stream.guard,
-            note: {
-                let (store, channel) = (self.store.clone(), o.chan.id);
-                let note: Noter = Arc::new(move |why| crate::manager::mark_seen(&store, channel, why));
-                Some(note)
-            },
             reader: o.stream.reader,
             held: o.held,
         };

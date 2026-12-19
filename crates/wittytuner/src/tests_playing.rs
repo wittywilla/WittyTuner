@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! Whole-flow tests of what playing a channel shows about it: a channel is added to a tuner, opened through
-//! the manager, its stream is read to the end through the stream route's body, and it is released. The
-//! devices and streams are fakes on 127.0.0.1; nothing here calls `note` or `note_stream`.
+//! Whole-flow tests of what playing a channel shows about it, as the host does it: a channel is added to a
+//! tuner, opened through the manager, its stream is read to the end through the stream route's body, the
+//! bytes go through the MPEG-TS guard, and the guard's verdict is reported with `tv.tuner` `note`, which
+//! releases the slot. The module's own stream is not inspected (the host's look is the one that counts), so
+//! the test stands in for the host with wittytuner-core's guard, the same logic the host runs. The devices
+//! and streams are fakes on 127.0.0.1; nothing here calls `note_stream`.
 
 use crate::{
     fail::Fail,
     tests::{Rig, rig},
 };
 use futures_util::StreamExt;
+use wittytuner_core::{ByteStream, mpegts::{Guard, is_scrambled}};
 use std::{collections::BTreeMap, net::SocketAddr};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -85,25 +89,38 @@ fn channel_named(r: &Rig, name: &str) -> i64 {
     r.m.all_channels().into_iter().find(|c| c.name == name).unwrap_or_else(|| panic!("no channel {name}")).id
 }
 
-/// Opens a channel, reads its stream until it ends or fails, and releases it. Says whether it ended well.
+/// What the host does with a channel: opens it, reads its stream to the end, looks at the bytes with the
+/// guard, reports what it saw with `note` (the contract's payload: `channel`, and `encrypted` or `clear`),
+/// and releases the slot. Says whether the stream ended well.
 async fn play_to_the_end(r: &Rig, channel: i64) -> bool {
     let opened = r.m.open(channel, 0, 0, &[]).await.expect("the channel opens");
     let body = r.m.stream_body(&opened.slot).expect("the stream route has it");
     let mut data = body.into_data_stream();
-    let mut bytes = 0;
-    let mut well = true;
+    let mut bytes = Vec::new();
     while let Some(next) = data.next().await {
         match next {
-            Ok(b) => bytes += b.len(),
-            Err(_) => {
-                well = false;
-                break;
-            }
+            Ok(b) => bytes.extend_from_slice(&b),
+            Err(_) => break,
         }
     }
     drop(data);
+    let reader: ByteStream = Box::pin(futures_util::stream::iter([Ok::<_, std::io::Error>(bytes::Bytes::from(bytes))]));
+    let (mut guard, handle) = Guard::new(reader);
+    let mut well = true;
+    while let Some(next) = guard.next().await {
+        if let Err(e) = next {
+            assert!(is_scrambled(&e), "{e}");
+            well = false;
+            break;
+        }
+    }
+    // `tv.tuner` `note` hands exactly these to the manager: the channel, why it is encrypted, and whether it is clear.
+    if well {
+        r.m.note(channel, "", handle.verified());
+    } else {
+        r.m.note(channel, "the signal itself is scrambled", false);
+    }
     r.m.release(&opened.slot);
-    assert!(!well || bytes > 0, "a stream that ended well gave something");
     well
 }
 

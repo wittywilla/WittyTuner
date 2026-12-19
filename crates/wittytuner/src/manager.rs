@@ -167,31 +167,6 @@ pub struct Manager {
     pub allow_commands: bool,
 }
 
-/// Keeps what a stream showed on its channel: why it is encrypted, or "" for clear. Says whether the channel is known.
-pub(crate) fn mark_seen(store: &Store, channel: i64, why: &str) -> bool {
-    let why = wittytuner_core::clip(why, 300);
-    let hit = store.change(|_, ch, dirty| {
-        for (t, list) in ch.iter_mut() {
-            if let Some(c) = list.iter_mut().find(|c| c.id == channel) {
-                if why.is_empty() {
-                    c.seen_clear = true;
-                    c.seen_encrypted.clear();
-                } else {
-                    c.seen_encrypted = why.clone();
-                    c.seen_clear = false;
-                }
-                dirty.insert(*t);
-                return true;
-            }
-        }
-        false
-    });
-    if hit {
-        store.flush_soon();
-    }
-    hit
-}
-
 /// Normalises a name for telling channels apart: letters and digits, lower case, without a closing "hd".
 pub fn normalize_name(s: &str) -> String {
     let n: String = s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
@@ -731,8 +706,28 @@ impl Manager {
 
     /// Keeps what a stream showed: why it is encrypted, or "" for clear.
     pub fn note_stream(&self, channel: i64, why: &str) {
-        if mark_seen(&self.store, channel, why) && !why.is_empty() {
-            tracing::info!(topic = "tuner", channel, "channel marked as encrypted");
+        let why = wittytuner_core::clip(why, 300);
+        let hit = self.store.change(|_, ch, dirty| {
+            for (t, list) in ch.iter_mut() {
+                if let Some(c) = list.iter_mut().find(|c| c.id == channel) {
+                    if why.is_empty() {
+                        c.seen_clear = true;
+                        c.seen_encrypted.clear();
+                    } else {
+                        c.seen_encrypted = why.clone();
+                        c.seen_clear = false;
+                    }
+                    dirty.insert(*t);
+                    return true;
+                }
+            }
+            false
+        });
+        if hit {
+            self.store.flush_soon();
+            if !why.is_empty() {
+                tracing::info!(topic = "tuner", channel, "channel marked as encrypted");
+            }
         }
     }
 
