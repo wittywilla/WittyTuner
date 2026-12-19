@@ -432,7 +432,10 @@ async fn a_source_that_is_down_hides_nothing() {
     for _ in 0..5 {
         r.m.health_pass(3, 3, true).await;
     }
-    assert!(r.m.channel_rows(id).unwrap().iter().all(|c| c.view.enabled && !c.auto_hidden), "every channel failing is the provider, not the channels");
+    assert!(
+        r.m.channel_rows(id).unwrap().iter().all(|c| c.view.enabled && !c.auto_hidden),
+        "every channel failing is the provider, not the channels"
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -465,7 +468,9 @@ async fn a_pass_never_takes_a_tuners_last_stream_and_waits_for_its_interval() {
 fn the_schedule_is_declared_with_settings_that_match_the_defaults() {
     let settings: serde_json::Value = serde_json::from_str(include_str!("../../../settings.json")).unwrap();
     let p = crate::host::Prefs::default();
-    for (key, want) in [("channelRefreshHours", p.refresh_hours), ("healthCheckDays", p.health_days), ("hideDeadAfterPasses", p.dead_passes)] {
+    for (key, want) in
+        [("channelRefreshHours", p.refresh_hours), ("healthCheckDays", p.health_days), ("hideDeadAfterPasses", p.dead_passes)]
+    {
         assert_eq!(settings["properties"][key]["default"], want, "{key}");
         assert!(settings["properties"][key]["minimum"] == 0, "{key} can be turned off");
     }
