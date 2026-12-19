@@ -28,7 +28,14 @@ use std::{
     time::Duration,
 };
 use tokio::task::JoinHandle;
-use wittytuner_core::{ByteStream, Recheck, mpegts::GuardHandle};
+use wittytuner_core::{
+    ByteStream, Recheck,
+    error::SCRAMBLED_REASON,
+    mpegts::{GuardHandle, is_scrambled},
+};
+
+/// Tells what a stream showed: why it is encrypted, or "" for clear.
+pub(crate) type Noter = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// An MPEG-TS packet.
 const PKT: usize = 188;
@@ -131,6 +138,7 @@ pub struct Upstream {
     pub(crate) home: bool,
     pub(crate) recheck: Option<Recheck>,
     guard: Option<GuardHandle>,
+    note: Option<Noter>,
     shared: bool,
     limits: ShareLimits,
     map: Weak<Upstreams>,
@@ -145,6 +153,7 @@ pub(crate) struct Fresh {
     pub home: bool,
     pub recheck: Option<Recheck>,
     pub guard: Option<GuardHandle>,
+    pub note: Option<Noter>,
     pub reader: Option<ByteStream>,
     pub held: Held,
 }
@@ -160,6 +169,7 @@ impl Upstream {
             home: f.home,
             recheck: f.recheck,
             guard: f.guard,
+            note: f.note,
             shared,
             limits,
             map: Arc::downgrade(map),
@@ -272,9 +282,6 @@ impl Upstream {
             return Err(Fail::NotFound);
         }
         if let Some(r) = st.reader.take() {
-            if let Some(g) = &self.guard {
-                g.bypass(); // the host's own look is the one that counts
-            }
             st.task = Some(tokio::spawn(pump(self.clone(), r)));
         } else if st.task.is_none() {
             return Err(Fail::NotFound);
@@ -348,11 +355,36 @@ impl Upstream {
 
 /// Reads the source for everyone.
 async fn pump(up: Arc<Upstream>, mut reader: ByteStream) {
+    // The guard's own look is kept on the channel, so a playlist channel that says nothing is found clear
+    // by playing it, and a scrambled one is found encrypted.
+    let tell = |why: &str| {
+        if let Some(n) = &up.note {
+            n(why);
+        }
+    };
+    let clear = || up.guard.as_ref().is_some_and(GuardHandle::verified);
+    let mut told = false;
     let how = loop {
         match reader.next().await {
-            Some(Ok(b)) => up.push(b),
-            Some(Err(e)) => break Ending::Failed(public_text(&e.to_string())),
-            None => break Ending::Eof,
+            Some(Ok(b)) => {
+                up.push(b);
+                if !told && clear() {
+                    told = true;
+                    tell("");
+                }
+            }
+            Some(Err(e)) => {
+                if is_scrambled(&e) {
+                    tell(SCRAMBLED_REASON);
+                }
+                break Ending::Failed(public_text(&e.to_string()));
+            }
+            None => {
+                if !told && clear() {
+                    tell("");
+                }
+                break Ending::Eof;
+            }
         }
     };
     up.end(how, false);

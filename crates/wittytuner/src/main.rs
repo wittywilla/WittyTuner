@@ -26,6 +26,8 @@ mod stream;
 mod tests;
 #[cfg(test)]
 mod tests_beyond;
+#[cfg(test)]
+mod tests_playing;
 
 // One thread is enough for work that is mostly waiting, and it keeps the module small.
 #[tokio::main(flavor = "current_thread")]
