@@ -28,7 +28,7 @@ use wittytuner_core::{
 /// new viewer waits through for a PAT.
 const PACKETS: usize = 6000;
 
-fn ts_packets(scrambled: bool) -> Vec<u8> {
+pub(crate) fn ts_packets(scrambled: bool) -> Vec<u8> {
     let mut p = vec![0x47u8; 188];
     p[1] = 0x01;
     p[2] = 0x00;
@@ -92,6 +92,22 @@ fn channel_named(r: &Rig, name: &str) -> i64 {
     r.m.all_channels().into_iter().find(|c| c.name == name).unwrap_or_else(|| panic!("no channel {name}")).id
 }
 
+/// What the host's guard makes of the bytes of a stream: whether they ended well, and whether the guard
+/// has checked enough of them to call the stream clear.
+pub(crate) async fn guard_over(bytes: Vec<u8>) -> (bool, bool) {
+    let reader: ByteStream = Box::pin(futures_util::stream::iter([Ok::<_, std::io::Error>(bytes::Bytes::from(bytes))]));
+    let (mut guard, handle) = Guard::new(reader);
+    let mut well = true;
+    while let Some(next) = guard.next().await {
+        if let Err(e) = next {
+            assert!(is_scrambled(&e), "{e}");
+            well = false;
+            break;
+        }
+    }
+    (well, handle.verified())
+}
+
 /// What the host does with a channel: opens it, reads its stream to the end, looks at the bytes with the
 /// guard, reports what it saw with `note` (the contract's payload: `channel`, and `encrypted` or `clear`),
 /// and releases the slot. Says whether the stream ended well.
@@ -107,19 +123,10 @@ async fn play_to_the_end(r: &Rig, channel: i64) -> bool {
         }
     }
     drop(data);
-    let reader: ByteStream = Box::pin(futures_util::stream::iter([Ok::<_, std::io::Error>(bytes::Bytes::from(bytes))]));
-    let (mut guard, handle) = Guard::new(reader);
-    let mut well = true;
-    while let Some(next) = guard.next().await {
-        if let Err(e) = next {
-            assert!(is_scrambled(&e), "{e}");
-            well = false;
-            break;
-        }
-    }
+    let (well, verified) = guard_over(bytes).await;
     // `tv.tuner` `note` hands exactly these to the manager: the channel, why it is encrypted, and whether it is clear.
     if well {
-        r.m.note(channel, "", handle.verified());
+        r.m.note(channel, "", verified);
     } else {
         r.m.note(channel, "the signal itself is scrambled", false);
     }

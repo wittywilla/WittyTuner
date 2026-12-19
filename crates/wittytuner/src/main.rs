@@ -27,12 +27,12 @@ mod tests;
 #[cfg(test)]
 mod tests_beyond;
 #[cfg(test)]
+mod tests_host;
+#[cfg(test)]
 mod tests_playing;
 
-// One thread is enough for work that is mostly waiting, and it keeps the module small.
-#[tokio::main(flavor = "current_thread")]
-async fn main() -> std::process::ExitCode {
-    wittytuner_core::tls::install();
+/// The module: what `main` runs, and what the host test runs as its child.
+fn module() -> witty::Module {
     let src = |name: &'static str| move |cx, req| sources::source(cx, name, req);
     let n = feature::NAME;
     let cmd = |name: &'static str| move |cx, req| commands::run(cx, name, req);
@@ -68,5 +68,12 @@ async fn main() -> std::process::ExitCode {
         .check("channels", routes::doctor)
         .quiesce(routes::quiesce)
         .uninstall(routes::uninstall);
-    commands::NAMES.into_iter().fold(m, |m, name| m.command(name, cmd(name))).run().await
+    commands::NAMES.into_iter().fold(m, |m, name| m.command(name, cmd(name)))
+}
+
+// One thread is enough for work that is mostly waiting, and it keeps the module small.
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> std::process::ExitCode {
+    wittytuner_core::tls::install();
+    module().run().await
 }
