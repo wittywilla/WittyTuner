@@ -13,7 +13,7 @@ What changed in WittyTuner, newest first. What changed before it had a repositor
 
 ### What's changed
 
-- **On WittyModule `sdk/witty-0.10` 3c0665c (SDUI phase 1).** The page commands are `wittytuner:<name>` (`wittytuner:tuner.add`), and every one is a `uiCommand` that answers 200 with an SDUI Answer: `refresh` where it used to say nothing, and a wrong field in `errors` so the form stays open.  The server's module routes are at `/api/v2/modules/wittytuner/…`.
+- **On WittyModule `sdk/witty-0.10` 3d84495 (SDUI Answer).** The page commands are `wittytuner:<name>` (`wittytuner:tuner.add`), and every one is a `uiCommand` that answers 200 with an SDUI Answer: `refresh` where it used to say nothing, and a wrong field in `errors` so the form stays open.  The server's module routes are at `/api/v2/modules/wittytuner/…`.
 - **The stream is for the host alone.** `tv.tuner` `open` now answers only the stream's route: no ticket. The route is marked host-only, so apps and tickets can't reach it; only the host's own read does.
 
 ## 0.6.1

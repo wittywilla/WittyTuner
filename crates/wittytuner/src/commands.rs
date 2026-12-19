@@ -2,16 +2,13 @@
 // Copyright (C) 2026 WittyWilla and contributors
 
 //! The page commands (`wittytuner:<name>`, module API `uiCommand`): what the buttons of the tuner pages and the
-//! setup do. Each one is for an administrator and answers 200 with an SDUI Answer: `{"refresh": true}` when
+//! setup do. Each one is for an administrator and answers 200 with a typed SDUI `Answer`: `Answer::refresh()` when
 //! there is nothing more to say, and `errors` (by control name) when a form's field can't be kept.
 
 use crate::{fail::Fail, manager::Manager, routes};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
-use witty::{
-    Cx, Problem,
-    module::{CommandAnswer, CommandRequest},
-};
+use witty::{Answer, Cx, Problem, module::CommandRequest};
 
 /// The names a page's commands have, as the module registers them.
 pub const NAMES: [&str; 14] = [
@@ -31,27 +28,20 @@ pub const NAMES: [&str; 14] = [
     "guide.automatch",
 ];
 
-/// The Answer for an object: what an app is told.
-pub(crate) fn answer(v: Value) -> CommandAnswer {
-    match v {
-        Value::Object(m) => m.into_iter().collect(),
-        _ => CommandAnswer::new(),
-    }
+/// Ask for the page again, with a short note.
+pub(crate) fn refresh(message: &str) -> Answer {
+    let a = Answer::refresh();
+    if message.is_empty() { a } else { a.with_message(message, "success") }
 }
 
-/// Ask for the page again, with a short note.
-pub(crate) fn refresh(message: &str) -> CommandAnswer {
-    let mut a = json!({"refresh": true});
-    if !message.is_empty() {
-        a["message"] = json!(message);
-        a["tone"] = json!("success");
-    }
-    answer(a)
+/// The layer it came from closes, the page is asked for again, and a note says what was done.
+fn done_and_close(message: &str) -> Answer {
+    Answer::refresh().with_close().with_message(message, "success")
 }
 
 /// A form's wrong field: 200, and the form stays open.
-pub(crate) fn errors(field: &str, message: &str) -> CommandAnswer {
-    answer(json!({"errors": {field: message}}))
+pub(crate) fn errors(field: &str, message: &str) -> Answer {
+    Answer::errors([(field, message)])
 }
 
 /// The item as an id.
@@ -87,7 +77,7 @@ async fn changed(a: &Arc<Manager>) {
 }
 
 /// Runs one command, named without the module's prefix.
-pub async fn run(cx: Cx, name: &'static str, q: CommandRequest) -> Result<CommandAnswer, Problem> {
+pub async fn run(cx: Cx, name: &'static str, q: CommandRequest) -> Result<Answer, Problem> {
     routes::admin(&cx)?;
     let a = routes::app(Some(&cx))?;
     match name {
@@ -101,7 +91,7 @@ pub async fn run(cx: Cx, name: &'static str, q: CommandRequest) -> Result<Comman
             let enabled = q.params.get("enabled").and_then(Value::as_bool).unwrap_or(true);
             let max = q.params.get("maxStreams").and_then(Value::as_i64).unwrap_or(0);
             match a.create(&driver, &tuner_name, options(&q), enabled, max).await {
-                Ok(_) => Ok(answer(json!({"refresh": true, "close": true, "message": "Tuner added", "tone": "success"}))),
+                Ok(_) => Ok(done_and_close("Tuner added")),
                 // A form says what was wrong and what might help, as the check does, not only that it failed.
                 Err(f @ Fail::Bad(_)) if !tuner_name.trim().is_empty() => {
                     let p = crate::check::check_problem(&driver, &f, true);
@@ -150,7 +140,7 @@ pub async fn run(cx: Cx, name: &'static str, q: CommandRequest) -> Result<Comman
             Ok(refresh(""))
         }
         "guide.add" => match a.add_guide(&text(&q, "name"), &text(&q, "place")) {
-            Ok(_) => Ok(answer(json!({"refresh": true, "close": true, "message": "Guide source added", "tone": "success"}))),
+            Ok(_) => Ok(done_and_close("Guide source added")),
             Err(Fail::Bad(m)) => Ok(errors("place", &m)),
             Err(f) => Err(f.into()),
         },
