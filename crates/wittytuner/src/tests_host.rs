@@ -51,7 +51,8 @@ async fn start() -> (tempfile::TempDir, WittyHost) {
     }
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let checked = witty_manifest::check(&root, None);
-    let manifest = checked.manifest.unwrap_or_else(|| panic!("the manifest: {}", checked.found.iter().map(ToString::to_string).collect::<String>()));
+    let manifest =
+        checked.manifest.unwrap_or_else(|| panic!("the manifest: {}", checked.found.iter().map(ToString::to_string).collect::<String>()));
     let exe = std::env::current_exe().unwrap().to_string_lossy().into_owned();
     let child: Vec<String> = [&exe, "--exact", "tests_host::child", "--nocapture"].map(Into::into).into();
     let mut o = Options::new(&root, manifest, checked.routes, BTreeMap::from([("main".to_owned(), child)]));
@@ -85,7 +86,12 @@ async fn a_hosts_note_through_the_contract_marks_a_played_channel() {
     assert_eq!((was.as_str(), also.as_str()), ("unknown", "unknown"));
 
     // What does not fit the contract is refused before the module sees it, and changes nothing.
-    for bad in [json!({"clear": true}), json!({"channel": "one", "clear": true}), json!({"channel": long, "clear": "yes"}), json!({"channel": long, "encrypted": 5})] {
+    for bad in [
+        json!({"clear": true}),
+        json!({"channel": "one", "clear": true}),
+        json!({"channel": long, "clear": "yes"}),
+        json!({"channel": long, "encrypted": 5}),
+    ] {
         assert_eq!(refused(call("note", bad).await), (400, "WM3002".into()));
     }
     assert_eq!(security(&call("channels", json!({})).await.unwrap(), "Long").1, "unknown");
