@@ -19,7 +19,7 @@ jobs:
   ci:
     permissions:
       contents: read
-    uses: wittywilla/WittyModule/.github/workflows/module-ci.yml@sdk/witty-0.10
+    uses: wittywilla/WittyModule/.github/workflows/module-ci.yml@testing
     with:
       # The tests play live streams with it.
       linux-packages: ffmpeg
