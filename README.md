@@ -87,35 +87,21 @@ WittyTuner is a service (module API 6: WittyMediaServer `docs/MODULES-API6.md`):
 
 ## Building and testing
 
-You need Go 1.26 or newer. In a worktree, first run WittyMediaServer's `scripts/dev-modules.mjs` (or the copy its `--root` option keeps in the folder above the repositories). It writes a `go.work` that git ignores, so the checkout builds against the repositories beside it. Never run `go work use`.
+You need Rust (`rustup`) and `witty` from WittyModule.
 
 ```bash
-go vet ./...
+cargo test --workspace
 ```
 
 ```bash
-go test ./... -count=1
+cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 ```bash
-go run github.com/wittywilla/wittymodule/cmd/wittymodule check .
+witty check --strict
 ```
 
-The last one checks the manifest, `integration.json` and `sdui.json`. The web part (`web/`) is tested and built as CI does it:
-
-```bash
-npm ci
-npm test
-npm run build:bundle
-```
-
-That builds with WittyModule's web builder (`kit/web/build-bundle.mjs`, from a WittyModule checkout beside this one, or `WITTYMODULE=<checkout>`).
-
-`go run github.com/wittywilla/wittymodule/cmd/wittymodule pack -targets linux/amd64 -out release .` builds a release for one system. CI also builds for every system.
-
-To use it as a library, `wittytuner.New(driver, config, env)` gives a source with `Channels` and `Open`. `wittytuner.Drivers(env)` describes every driver and its settings, and `wittytuner.Discover(ctx, env)` looks for tuners. The custom command driver stays off unless the host sets `Env.AllowCommands`.
-
-**Working on a Mac?** Start with WittyMediaServer's [MAC-START-HERE.md](https://github.com/wittywilla/WittyMediaServer/blob/v0.9.0-alpha/MAC-START-HERE.md): what to install, what to clone, and every Mac task in order: this repository's is item 7.5 (#26).
+The tests use made-up tuners and playlists: no tuner is needed. `crates/wittytuner-core` holds the drivers and what they give (channels, streams, the guide), and `crates/wittytuner` is the module over it. How each 0.9 behaviour was carried over, and what is not proven, is in [docs/RUST-PORT.md](docs/RUST-PORT.md).
 
 ## Licence
 
@@ -123,28 +109,12 @@ GNU Affero General Public License v3.0 (or later): see [LICENSE](LICENSE) and [N
 
 WittyTuner is part of the WittyMediaServer project: [server repository](https://github.com/wittywilla/WittyMediaServer), [wittymediaserver.com](https://wittymediaserver.com).
 
+<!-- witty -->
+## Releases
 
-<!-- module-kit -->
-## Releasing
-
-A version tag builds a program for every platform, signs the checksum list, and publishes a release that servers can install.
-
-Versions move in small steps as work lands. `go run github.com/wittywilla/wittymodule/cmd/wittymodule@v0.6.0 bump .` raises it
-everywhere it is written (add `-part minor` for a bigger step). A bump isn't a release: nothing is
-tagged or published until you tag it. CI fails when code changed since the last tag and the version
-didn't, because tags never move.
-
-To release:
-
-1. Check that `version` in `module.json` is the one to publish, with the bump committed.
-2. Tag that commit and push the tag: `git tag vX.Y.Z`, then `git push origin vX.Y.Z`. A tag with a
-   suffix, such as `v1.2.0-beta`, is published as a prerelease.
-3. Watch the *Actions* tab. The signing step uses the `WMS_SIGNING_KEY` secret of the `release` environment, and nothing is published without it.
-
-To take a version back, run the *withdraw* workflow from the *Actions* tab. It adds the version to a signed list on the release tagged `withdrawals`, which servers read.
-
-Licensed under AGPL-3.0-or-later: see [LICENSE](LICENSE) and [NOTICE](NOTICE).
-<!-- /module-kit -->
+A `v<version>` tag that matches `witty.json` builds the packages, signs them and publishes a release
+(`.github/workflows/release.yml`). The *withdraw* workflow on the *Actions* tab takes a version back.
+<!-- /witty -->
 
 ## Legal
 
