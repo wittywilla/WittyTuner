@@ -7,6 +7,7 @@ What changed in WittyTuner, newest first. What changed before it had a repositor
 
 ### What's new
 
+- **A tuner's page follows a scan and a channel check** by itself while they run.
 - **Satellite dish switches, shared cables and motors.** Satellite tuners on Linux and Windows can now choose between satellites: old two-way switches (tone burst), DiSEqC 1.0 and 1.1 switches, one cable for several receivers (Unicable and JESS), and dish motors (stored positions and USALS). Say which input holds which satellite in the tuner's settings. The same channel on two satellites stays two channels. On Windows the card's driver must be able to send DiSEqC; one that can't says so. Not tried with a real dish yet.
 - **Change a tuner's settings.** A tuner's page now opens a form with its name and settings, so it no longer has to be removed and added again.
 - **One source for every viewer of a channel.** A second viewer of a channel that is already playing joins it instead of taking another tuner or provider connection, so a tuner's limit counts channels, not viewers. A viewer who falls behind skips ahead and never holds the others up; a new viewer starts at the next PAT with the latest PAT and PMT first; the source closes five seconds after the last viewer leaves. Archive (catch-up) streams are still one per viewer.

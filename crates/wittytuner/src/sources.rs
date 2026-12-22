@@ -407,6 +407,11 @@ impl Manager {
         rows
     }
 
+    /// How soon a tuner's page is worth asking for again: while it scans or its channels are checked.
+    pub(crate) fn follow(&self, id: i64) -> Option<i64> {
+        (self.scan_progress(id).running || self.health_of(id).is_some_and(|h| h.running)).then_some(3)
+    }
+
     pub(crate) fn source_scans(&self, id: i64) -> bool {
         self.tuner_rec(id).is_ok_and(|t| wittytuner_core::scans(&t.driver))
     }
@@ -506,6 +511,7 @@ pub async fn source(cx: Cx, name: &'static str, req: SourceRequest) -> Result<So
         return Ok(SourceAnswer::default());
     }
     let a = app(Some(&cx))?;
+    let refresh_sec = (name == TUNER).then(|| a.follow(param(&req, "tuner").parse().unwrap_or(0))).flatten();
     let rows = a.rows(name, &req).await;
-    Ok(page(&req, rows))
+    Ok(SourceAnswer { refresh_sec, ..page(&req, rows) })
 }
