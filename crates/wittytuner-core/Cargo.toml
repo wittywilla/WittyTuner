@@ -24,7 +24,7 @@ hyper-util = { version = "0.1.22", features = ["tokio"] }
 if-addrs = "0.16.0"
 jiff = "1.1.1"
 percent-encoding = "2.3.2"
-quick-xml = "0.42.0"
+quick-xml = "0.43.0"
 regex = "1.13.2"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "stream", "gzip"] }
@@ -46,10 +46,9 @@ tokio = { version = "1.54.2", features = ["test-util", "rt-multi-thread"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2.191"
-rustix = { version = "1.1.6", features = ["fs", "net", "event", "stdio"] }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62.2", features = [
+windows = { version = "0.101.0", features = [
     "Win32_Media_DirectShow_Tv",
     "Win32_Media_KernelStreaming",
     "Win32_Media_MediaFoundation",
@@ -58,4 +57,4 @@ windows = { version = "0.62.2", features = [
     "Win32_System_Variant",
 ] }
 # The `implement` and `interface` macros name it.
-windows-core = "0.62.2"
+windows-core = "0.101.0"

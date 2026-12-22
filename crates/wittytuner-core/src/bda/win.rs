@@ -32,7 +32,7 @@ use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IEnumMoniker, IMoniker,
 };
 use windows::Win32::System::Variant::VARIANT;
-use windows::core::{BOOL, BSTR, GUID, HRESULT, IUnknown, IUnknown_Vtbl, Interface, PCWSTR, implement, interface, w};
+use windows::core::{BOOL, BSTR, GUID, HRESULT, IUnknown, Interface, PCWSTR, implement, interface, w};
 
 use super::{khz, us_channel};
 use crate::dish::{self, Feed, Gear, Step};
@@ -380,7 +380,7 @@ fn friendly_name(m: &IMoniker) -> String {
         if bag.Read(w!("FriendlyName"), &mut v, None).is_err() {
             return String::new();
         }
-        BSTR::try_from(&v).map(|b| b.to_string()).unwrap_or_default()
+        BSTR::try_from(&v).map(|b| b.display().to_string()).unwrap_or_default()
     }
 }
 
@@ -513,7 +513,7 @@ impl Wire {
         let w = Wire { commands, polarity: parts(card).into_iter().next(), changes: card.cast().ok(), high, sent: 0 };
         // Drivers differ in which of these they know, and work without.
         // SAFETY: see the module's note.
-        let _ = w.change(|| unsafe { w.commands.SetEnableDiseqCommands(true) });
+        let _ = w.change(|| unsafe { w.commands.SetEnableDiseqCommands(1) });
         // SAFETY: see the module's note.
         let _ = w.change(|| unsafe { w.commands.SetDiseqRepeats(0) });
         Ok(w)
@@ -537,7 +537,7 @@ impl Wire {
     fn source(&self, input: u32, burst: bool) -> windows::core::Result<()> {
         // SAFETY: see the module's note.
         self.change(|| unsafe {
-            self.commands.SetDiseqUseToneBurst(burst)?;
+            self.commands.SetDiseqUseToneBurst(u8::from(burst))?;
             self.commands.SetDiseqLNBSource(input)
         })
     }
