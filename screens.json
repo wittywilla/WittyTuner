@@ -427,6 +427,11 @@
       "description": "Tuners: starts a channel scan (item: the tuner's ID)."
     },
     {
+      "op": "wittytuner:tuner.healthStop",
+      "label": "Stop checking",
+      "description": "Tuners: stops a running channel check (item: the tuner's ID), keeping what it found."
+    },
+    {
       "op": "wittytuner:tuner.health",
       "label": "Check every channel",
       "description": "Tuners: checks every enabled channel of a tuner (item: its ID)."

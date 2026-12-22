@@ -138,17 +138,6 @@ pub fn place_of(url: &str) -> String {
     }
 }
 
-/// Checks where guide data may come from: a web address, or a file the owner named.
-pub fn check_place(place: &str) -> Result<(), Fail> {
-    if place.contains("://") {
-        return if web_guide(place) { Ok(()) } else { Err(Fail::bad("guide data comes from an http(s) address or a file on the server")) };
-    }
-    match std::fs::metadata(place) {
-        Ok(m) if m.is_file() => Ok(()),
-        _ => Err(Fail::bad("that guide file was not found on the server")),
-    }
-}
-
 /// Text from bytes that may end inside a character: the whole characters, and the rest left to the next call.
 fn take_text(pending: &mut Vec<u8>, all: bool) -> String {
     let cut = match std::str::from_utf8(pending) {
@@ -203,7 +192,7 @@ impl Manager {
     pub fn add_guide(self: &Arc<Self>, name: &str, place: &str) -> Result<GuideView, Fail> {
         let place = place.trim();
         let name = name.trim();
-        check_place(place)?;
+        self.check_place(place)?;
         if name.chars().count() > 100 || place.len() > 2000 {
             return Err(Fail::bad("that is too long"));
         }
@@ -257,9 +246,23 @@ impl Manager {
         }
     }
 
+    /// Checks where guide data may come from: a web address, or a file in an allowed folder.
+    fn check_place(&self, place: &str) -> Result<(), Fail> {
+        if place.contains("://") {
+            return if web_guide(place) {
+                Ok(())
+            } else {
+                Err(Fail::bad("guide data comes from an http(s) address or a file on the server"))
+            };
+        }
+        self.file_at(place, false).map(drop)
+    }
+
     async fn open_guide(&self, g: &GuideRec) -> Result<Chunks, Fail> {
         if !g.url.contains("://") {
-            let f = tokio::fs::File::open(&g.url).await.map_err(|_| Fail::bad("that guide file could not be read"))?;
+            // Looked at again at every read: the file may have become a link to somewhere else.
+            let path = self.file_at(&g.url, false)?;
+            let f = tokio::fs::File::open(path).await.map_err(|_| Fail::bad("that guide file could not be read"))?;
             let s = stream::unfold(f, |mut f| async move {
                 let mut buf = vec![0u8; 64 << 10];
                 match f.read(&mut buf).await {

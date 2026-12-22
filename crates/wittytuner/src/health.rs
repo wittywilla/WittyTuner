@@ -38,6 +38,18 @@ pub struct HealthState {
     /// When it began.
     #[serde(skip_serializing_if = "is_zero", default)]
     pub started: i64,
+    /// The channels being opened this moment.
+    #[serde(skip)]
+    pub now: Vec<i64>,
+}
+
+/// One channel's place in a check: `ok`, `failing`, `checking` or `not started`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChannelState {
+    /// The channel.
+    pub id: i64,
+    /// Where it stands.
+    pub state: &'static str,
 }
 
 fn is_zero(n: &i64) -> bool {
@@ -96,11 +108,9 @@ impl Manager {
             }
             h.insert(tuner, HealthState { running: true, total: ids.len(), started: now(), ..Default::default() });
         }
-        // Two at a time at most, and never more than the tuner allows, so a check never takes the last tuner from someone watching.
-        let mut workers = 2usize;
-        if t.max_streams > 0 {
-            workers = workers.min((t.max_streams as usize).saturating_sub(1).max(1));
-        }
+        // Two at a time at most, and one fewer than the tuner allows, so a check doesn't take the last tuner from someone watching.
+        let allows = usize::try_from(self.limit_of(&t, None)).unwrap_or(1);
+        let workers = allows.saturating_sub(1).clamp(1, 2);
         tracing::info!(topic = "tuner", tuner, channels = ids.len(), workers, "channel check started");
         let queue: Arc<Mutex<VecDeque<i64>>> = Arc::new(Mutex::new(ids.into()));
         let me = self.clone();
@@ -113,8 +123,12 @@ impl Manager {
                     loop {
                         let next = lock(&queue).pop_front();
                         let Some(id) = next else { break };
+                        if let Some(s) = lock(&me.health).get_mut(&tuner) {
+                            s.now.push(id);
+                        }
                         let r = me.check_channel(id).await;
                         if let Some(s) = lock(&me.health).get_mut(&tuner) {
+                            s.now.retain(|c| *c != id);
                             s.done += 1;
                             match r {
                                 Ok(()) => s.ok += 1,
@@ -151,8 +165,28 @@ impl Manager {
         }
         if let Some(s) = lock(&self.health).get_mut(&tuner) {
             s.running = false;
+            s.now.clear();
         }
         let _ = self.store.flush();
+    }
+
+    /// Where each channel a check covers stands.
+    pub fn channel_states(&self, tuner: i64) -> Result<Vec<ChannelState>, Fail> {
+        let checking = self.health_of(tuner).map(|h| h.now).unwrap_or_default();
+        Ok(self
+            .channel_rows(tuner)?
+            .iter()
+            .filter(|c| c.view.enabled && !c.missing && c.view.security != "encrypted")
+            .map(|c| {
+                let state = match c.view.health.as_str() {
+                    _ if checking.contains(&c.view.id) => "checking",
+                    "ok" => "ok",
+                    "failing" => "failing",
+                    _ => "not started",
+                };
+                ChannelState { id: c.view.id, state }
+            })
+            .collect())
     }
 
     /// Channels across every tuner that look like one station: the same guide id, or failing that the same

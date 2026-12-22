@@ -183,6 +183,11 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 impl Store {
+    /// The folder what is kept lives in.
+    pub fn folder(&self) -> Option<&Path> {
+        self.dir.as_deref()
+    }
+
     /// Opens the data in `dir` (or nowhere, for a test that keeps it in memory).
     pub fn open(dir: Option<PathBuf>) -> std::io::Result<Self> {
         let mut inner = Inner::default();

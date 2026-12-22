@@ -142,6 +142,8 @@ pub struct Stream {
     pub reader: Option<ByteStream>,
     /// FFmpeg input options, if the host should open the stream.
     pub input: Vec<String>,
+    /// FFmpeg output options, when `input` is a device whose raw picture has to be encoded. Empty copies.
+    pub encode: Vec<String>,
     /// Watches `reader` for scrambling and collects guide data. Set `on_event` on it before reading.
     pub guard: Option<GuardHandle>,
     /// An `input` stream was inspected on opening and found clear.
@@ -540,6 +542,7 @@ pub fn new_source(driver: &str, mut cfg: Config, env: Env) -> Result<Box<dyn Sou
         if cfg.name.len() > 200 {
             return Err(Error::msg("the name is too long"));
         }
+        crate::settings::check(&d, &cfg)?;
         let build = d.build.ok_or_else(|| Error::msg("unknown kind of tuner"))?;
         return Ok(Box::new(Checked(build(cfg, env)?)));
     }
@@ -650,14 +653,21 @@ pub async fn discover_here(env: &Env) -> Vec<Found> {
     .await
 }
 
+/// How long one kind of search may take; the others' answers are kept when one is slow.
+pub const FINDER_TIME: Duration = Duration::from_secs(20);
+/// The most tuners one kind of search is believed about.
+pub const MAX_FOUND_EACH: usize = 64;
+
 /// Runs finders together and gathers what they found, in the order given. What answers on the network
 /// isn't to be trusted to parse cleanly: a finder that panics is logged and found nothing.
 pub async fn discover_with(env: &Env, finders: Vec<Finder>) -> Vec<Found> {
-    let tasks: Vec<_> = finders.into_iter().map(|f| tokio::spawn(f(env.clone()))).collect();
+    let tasks: Vec<_> =
+        finders.into_iter().map(|f| tokio::spawn(tokio::time::timeout(FINDER_TIME, f(env.clone())))).collect();
     let mut out = Vec::new();
     for t in tasks {
         match t.await {
-            Ok(r) => out.extend(r),
+            Ok(Ok(r)) => out.extend(r.into_iter().take(MAX_FOUND_EACH)),
+            Ok(Err(_)) => tracing::warn!("a tuner search took too long and was left out"),
             Err(e) => tracing::error!(panic = %e, "tuner discovery crashed"),
         }
     }

@@ -11,6 +11,7 @@ mod check;
 mod commands;
 mod fail;
 mod feature;
+mod files;
 mod guide;
 mod health;
 mod help;

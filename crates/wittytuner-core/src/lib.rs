@@ -31,6 +31,7 @@ pub mod noaddress;
 pub mod programs;
 pub mod satip;
 pub mod scanmux;
+pub mod settings;
 #[cfg(test)]
 pub(crate) mod testhttp;
 pub mod tls;

@@ -49,7 +49,7 @@ pub fn drivers() -> Vec<Driver> {
             vec![
                 Field::new("playlist", "Playlist address or file", "url")
                     .required()
-                    .help("http(s):// address, or the full path of a file on the server."),
+                    .help("http(s):// address, or a file in the module's \"files\" folder on the server."),
                 Field::new("guide", "Guide address (XMLTV)", "url")
                     .help("Optional. If empty, the guide address inside the playlist is used."),
                 Field::new("userAgent", "User agent", "text").help("Optional. A few providers ask for a particular one."),
@@ -1112,10 +1112,16 @@ pub fn hls_recheck(env: Env, locator: &str, ua: &str, headers: &Headers) -> crat
 
 /// Runs FFmpeg to bring a stream to MPEG-TS without converting anything.
 pub async fn relay(env: &Env, input: &[&str]) -> Result<Stream> {
+    relay_as(env, input, &["-map", "0", "-c", "copy"]).await
+}
+
+/// As [`relay`], with these output options in place of a copy.
+pub async fn relay_as(env: &Env, input: &[&str], output: &[&str]) -> Result<Stream> {
     let Some(ffmpeg) = env.programs.ffmpeg() else { return Err(Error::msg("FFmpeg is needed for this stream")) };
     let mut args: Vec<String> = ["-hide_banner", "-loglevel", "error", "-nostdin"].map(String::from).into();
     args.extend(input.iter().map(|s| (*s).to_string()));
-    args.extend(["-map", "0", "-c", "copy", "-f", "mpegts", "pipe:1"].map(String::from));
+    args.extend(output.iter().map(|s| (*s).to_string()));
+    args.extend(["-f", "mpegts", "pipe:1"].map(String::from));
     let mut cmd = env.programs.command(ffmpeg, &args);
     // FFmpeg takes a proxy from its environment, and the gate is on this machine.
     cmd.env("no_proxy", "127.0.0.1");

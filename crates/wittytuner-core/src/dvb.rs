@@ -190,6 +190,9 @@ fn rf_plan(system: &str, modulation: &str, bw: i64, freqs: Vec<i64>) -> Vec<Tuni
         .collect()
 }
 
+/// The most transponders one tuner lists.
+pub const MAX_TRANSPONDERS: usize = 500;
+
 /// Reads the owner's own list: "11362000 h 22000000", then the dish input or satellite if there are several.
 pub fn parse_transponders(system: &str, text: &str, dish: &Dish) -> Result<Vec<Tuning>> {
     let mut out = Vec::new();
@@ -216,6 +219,9 @@ pub fn parse_transponders(system: &str, text: &str, dish: &Dish) -> Result<Vec<T
             f[2]
         };
         t.symbol_rate = rate.parse().map_err(|_| Error::msg(format!("could not read the symbol rate in {line:?}")))?;
+        if out.len() >= MAX_TRANSPONDERS {
+            return Err(Error::msg("that is more transponders than one scan takes"));
+        }
         out.push(t);
     }
     if out.is_empty() {
