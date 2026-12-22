@@ -432,7 +432,7 @@ fn section(p: &[u8]) -> Option<&[u8]> {
 
 /// The first packet of a chunk that starts a whole PAT.
 fn first_pat(chunk: &[u8]) -> Option<usize> {
-    chunk.chunks_exact(PKT).position(|p| pid(p) == 0 && section(p).is_some_and(|s| s[0] == 0))
+    chunk.as_chunks::<PKT>().0.iter().position(|p| pid(p) == 0 && section(p).is_some_and(|s| s[0] == 0))
 }
 
 impl Tables {
@@ -459,12 +459,14 @@ impl Tables {
 
     /// Keeps the latest PAT and PMTs a chunk carries.
     fn learn(&mut self, chunk: &[u8]) {
-        for p in chunk.chunks_exact(PKT) {
+        for p in chunk.as_chunks::<PKT>().0 {
             let id = pid(p);
             if id == 0 {
                 if let Some(s) = section(p).filter(|s| s[0] == 0 && s.len() >= 12) {
                     self.pmt_pids = s[8..s.len() - 4]
-                        .chunks_exact(4)
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
                         .filter(|e| e[0] != 0 || e[1] != 0)
                         .map(|e| (u16::from(e[2] & 0x1f) << 8) | u16::from(e[3]))
                         .take(MAX_PMTS)

@@ -18,7 +18,7 @@ fn utc(y: i16, mo: i8, d: i8, h: i8, mi: i8) -> Timestamp {
 }
 
 fn feed_all(d: &mut Demux, data: &[u8], on: &mut dyn FnMut(u16, &[u8])) {
-    for p in data.chunks_exact(PACKET_SIZE) {
+    for p in data.as_chunks::<PACKET_SIZE>().0 {
         let h = parse_packet(p).expect("bad packet");
         d.feed(&h, on);
     }
@@ -252,7 +252,7 @@ async fn program_filter() {
     let f = ProgramFilter::new(chunked(data, 4096), 3);
     let out: Vec<u8> = f.map(|r| r.unwrap()).collect::<Vec<_>>().await.concat();
     let mut pids = std::collections::HashMap::new();
-    for p in out.chunks_exact(PACKET_SIZE) {
+    for p in out.as_chunks::<PACKET_SIZE>().0 {
         let h = parse_packet(p).expect("output out of sync");
         *pids.entry(h.pid).or_insert(0) += 1;
         if h.pid == 0 {

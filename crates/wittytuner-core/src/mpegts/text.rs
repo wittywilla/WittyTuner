@@ -9,7 +9,7 @@ fn clean_text(chars: impl Iterator<Item = char>) -> String {
 }
 
 fn utf16_be(b: &[u8]) -> impl Iterator<Item = char> + '_ {
-    char::decode_utf16(b.chunks_exact(2).map(|c| (u16::from(c[0]) << 8) | u16::from(c[1]))).map(|r| r.unwrap_or('\u{fffd}'))
+    char::decode_utf16(b.as_chunks::<2>().0.iter().map(|c| (u16::from(c[0]) << 8) | u16::from(c[1]))).map(|r| r.unwrap_or('\u{fffd}'))
 }
 
 /// Decodes a DVB text field (EN 300 468 annex A). UTF-8 and the Latin-1 family are read; the default

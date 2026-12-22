@@ -29,7 +29,7 @@ use wittytuner_core::{
 const PACKETS: usize = 6000;
 
 pub(crate) fn ts_packets(scrambled: bool) -> Vec<u8> {
-    let mut p = vec![0x47u8; 188];
+    let mut p = [0x47u8; 188];
     p[1] = 0x01;
     p[2] = 0x00;
     p[3] = 0x10 | if scrambled { 0x80 } else { 0 };
