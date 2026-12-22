@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 WittyWilla and contributors
 
-//! Port of TestCaptureParsing (tuner_test.go), and the bda row: listed as planned, never available.
+//! Port of TestCaptureParsing (tuner_test.go), and the bda row: for Windows only.
 
 use super::*;
 use crate::tuner::drivers as all;
@@ -47,11 +47,11 @@ async fn a_capture_device_is_one_channel_and_checks_its_name_on_open() {
     assert!(dev("dshow", &[("video", "-f lavfi")]).open(&ch[0]).await.is_err());
 }
 
-/// The Windows digital tuner driver is listed as planned and cannot be added.
+/// The Windows digital tuner driver can be added on Windows, and nowhere else.
 #[test]
-fn bda_is_planned_and_cannot_be_added() {
+fn bda_is_for_windows() {
     let d = all(&Env::default()).into_iter().find(|d| d.id == "bda").expect("listed");
-    assert!(d.planned && !d.available && d.status == "planned", "{d:?}");
-    let e = crate::tuner::new_source("bda", Config::default(), Env::default()).err().expect("cannot be added").to_string();
-    assert!(e.contains("not available"), "{e}");
+    assert!(!d.planned && d.available == cfg!(windows), "{d:?}");
+    let made = crate::tuner::new_source("bda", Config::default(), Env::default());
+    assert_eq!(made.is_ok(), cfg!(windows), "{:?}", made.err().map(|e| e.to_string()));
 }

@@ -206,9 +206,10 @@ Rust: `network.rs`, `satip.rs`, `dvb.rs`, `v4l2.rs`, `capture.rs`, `command.rs` 
 | TUN-003, 068 discovery (UDP 65001, SSDP) | `the_search_asks_devices_together`, `discovery_only_believes_the_sender`, `discovery_follows_no_redirect`, `hdhr_discovery_packets`, `ssdp_location_reads_web_addresses_only`, `fuzz_hdhr_reply*` | done; real broadcast on a real LAN unproven |
 | TUN-044, 074 network driver, Signal | `hdhomerun_*` (7 tests), `network_tuner`, `device_base_cases` | done against fake devices; no real device |
 | TUN-045, 075 SAT>IP | `satip_tuning_stays_on_its_server`, `satip_tuning_url_and_checks`, `satip_playlist_error_page_is_not_channels`, `satip_description_is_read` | done (mock) |
-| TUN-046, 076-078 DVB | `band_plans`, `band_plans_for_every_system_have_channels`, `locator_round_trip`, `channels_conf`, `lnb_chooses_the_oscillator` | parsing, plans, LNB maths done; tuning ioctls and the multiplex scan are unproven without hardware |
+| TUN-046, 076-078 DVB | `band_plans`, `band_plans_for_every_system_have_channels`, `locator_round_trip`, `channels_conf`, `lnb_chooses_the_oscillator` | parsing, plans, LNB maths and the scan (against a made-up card, `a_scan_passes_over_silence_and_keeps_the_tuning_that_worked`) done; tuning ioctls are unproven without hardware |
 | TUN-047, 079-081 V4L2 | `v4l2_channels_and_input`, `v4l2_device_names_are_checked` | done for settings; ioctls unproven without hardware |
-| TUN-048-050 capture, bda | `capture_parsing`, `a_capture_device_is_one_channel_and_checks_its_name_on_open`, `bda_is_planned_and_cannot_be_added` | done; listing via `Programs` |
+| TUN-048, 049 capture | `capture_parsing`, `a_capture_device_is_one_channel_and_checks_its_name_on_open` | done; listing via `Programs` |
+| TUN-050 bda | `bda/tests.rs`, `bda_is_for_windows` | built (`bda.rs`, the COM graph in `bda/win.rs`); no real card has been tried |
 | TUN-051, 085 command | `split_command_cases`, `custom_command_is_off_by_default`, `custom_command_streams_and_is_guarded` | done |
 | TUN-102 (WMS_TUNER_COMMANDS) | `custom_command_is_off_by_default` | the gate is `Env::allow_commands`; reading the variable is the host's |
 ### F5: the demo tuner (demo.go -> crates/wittytuner-core/src/demo.rs)

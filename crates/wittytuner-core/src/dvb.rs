@@ -20,6 +20,9 @@ use crate::tuner::{
     ByteStream, Channel, Config, Driver, Env, Field, Found, Info, Progress, ProgressFn, ScanOptions, Source, Stream, guarded,
 };
 
+/// Why a tuner that heard nothing says so.
+const NO_LOCK: &str = "the tuner found no signal";
+
 #[cfg(target_os = "linux")]
 pub(crate) mod sys;
 #[cfg(test)]
@@ -301,9 +304,9 @@ pub struct Dvb {
 /// Why a tuner could not be opened and tuned.
 #[derive(Debug)]
 pub(crate) enum TuneError {
-    /// The tuner found no signal.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-    NoLock,
+    /// The tuner found no signal, and what it measured, if it says.
+    #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
+    NoLock(String),
     /// Anything else.
     Other(Error),
 }
@@ -314,8 +317,6 @@ impl From<Error> for TuneError {
     }
 }
 
-const NO_LOCK: &str = "the tuner found no signal";
-
 impl Dvb {
     /// An adapter with these settings.
     pub fn new(cfg: Config, env: Env, adapter: i64) -> Self {
@@ -324,30 +325,56 @@ impl Dvb {
 
     /// What a scan should try.
     pub fn plan(&self) -> Result<Vec<Tuning>> {
-        let sys = self.cfg.opt("system");
-        if needs_transponders(sys) {
-            return parse_transponders(sys, self.cfg.opt("transponders"));
-        }
-        let bw: i64 = first_non_empty(&[self.cfg.opt("bandwidth"), "8"]).parse().unwrap_or(0);
-        band_plan(sys, bw * 1_000_000).ok_or_else(|| Error::msg("unknown broadcast system"))
+        plan_of(&self.cfg)
     }
 
     /// What a satellite tuner is told: the difference between the transponder and the LNB's oscillator.
     pub fn lnb(&self, t: &Tuning) -> (i64, bool) {
-        let num = |k: &str, def: i64| self.cfg.opt(k).parse::<i64>().ok().filter(|v| *v > 0).unwrap_or(def);
-        let (low, high, sw) = (num("lnbLow", 9_750_000), num("lnbHigh", 10_600_000), num("lnbSwitch", 11_700_000));
+        let (low, high, sw) = lnb_settings(&self.cfg);
         if t.frequency >= sw { (t.frequency - high, true) } else { (t.frequency - low, false) }
     }
+}
 
+#[async_trait]
+impl Frontend for Dvb {
     #[cfg(target_os = "linux")]
-    async fn open_tuned(&self, t: &Tuning, wait: Duration) -> std::result::Result<ByteStream, TuneError> {
-        linux::open_tuned(self, t, wait).await
+    async fn open_tuned(&self, t: &Tuning, wait: Duration) -> std::result::Result<(ByteStream, Tuning), TuneError> {
+        Ok((linux::open_tuned(self, t, wait).await?, t.clone()))
     }
 
     #[cfg(not(target_os = "linux"))]
-    async fn open_tuned(&self, _t: &Tuning, _wait: Duration) -> std::result::Result<ByteStream, TuneError> {
+    async fn open_tuned(&self, _t: &Tuning, _wait: Duration) -> std::result::Result<(ByteStream, Tuning), TuneError> {
         Err(Error::msg("DVB tuner cards are read through Linux").into())
     }
+}
+
+/// The part of a tuner card that differs between systems: tuning it and reading the whole multiplex.
+#[async_trait]
+pub(crate) trait Frontend: Send + Sync {
+    /// Tunes, waits for a signal and hands over the multiplex, with the tuning that worked: it can say more
+    /// than the one asked for (a modulation that had to be tried).
+    async fn open_tuned(&self, t: &Tuning, wait: Duration) -> std::result::Result<(ByteStream, Tuning), TuneError>;
+}
+
+/// What a scan with these settings should try.
+pub(crate) fn plan_of(cfg: &Config) -> Result<Vec<Tuning>> {
+    let sys = cfg.opt("system");
+    if needs_transponders(sys) {
+        return parse_transponders(sys, cfg.opt("transponders"));
+    }
+    let bw: i64 = first_non_empty(&[cfg.opt("bandwidth"), "8"]).parse().unwrap_or(0);
+    band_plan(sys, bw * 1_000_000).ok_or_else(|| Error::msg("unknown broadcast system"))
+}
+
+/// The LNB's low and high oscillators and where it switches between them, in kHz.
+pub(crate) fn lnb_settings(cfg: &Config) -> (i64, i64, i64) {
+    let num = |k: &str, def: i64| cfg.opt(k).parse::<i64>().ok().filter(|v| *v > 0).unwrap_or(def);
+    (num("lnbLow", 9_750_000), num("lnbHigh", 10_600_000), num("lnbSwitch", 11_700_000))
+}
+
+/// A tuning's frequency in MHz (satellite ones are kept in kHz).
+pub(crate) fn mhz(t: &Tuning) -> f64 {
+    t.frequency as f64 / if matches!(t.system.as_str(), "dvbs" | "dvbs2") { 1e3 } else { 1e6 }
 }
 
 #[async_trait]
@@ -370,68 +397,76 @@ impl Source for Dvb {
         Ok(parse_channels_conf(self.cfg.opt("system"), text))
     }
 
-    /// Tries each frequency in the plan: lock, read what is there, move on.
     async fn scan(&self, _o: ScanOptions, progress: ProgressFn<'_>) -> Result<Vec<Channel>> {
-        let plan = self.plan()?;
-        let mut out: Vec<Channel> = Vec::new();
-        for (i, t) in plan.iter().enumerate() {
-            progress(Progress {
-                percent: (i * 100 / plan.len()) as i64,
-                found: out.len() as i64,
-                message: format!("{:.1} MHz", t.frequency as f64 / 1e6),
-            });
-            let r = match self.open_tuned(t, Duration::from_secs(3)).await {
-                Ok(r) => r,
-                Err(TuneError::NoLock) => {
-                    tracing::debug!(topic = "tuner", mhz = t.frequency as f64 / 1e6, "no signal on this frequency");
-                    continue;
-                }
-                Err(TuneError::Other(e)) => return Err(e),
-            };
-            for sv in scan_mux(r, Duration::from_secs(10)).await {
-                if sv.radio && t.system == "atsc" {
-                    continue;
-                }
-                out.push(Channel {
-                    id: format!("{}-{}", t.frequency, sv.program),
-                    number: sv.number(&(out.len() + 1).to_string()),
-                    name: sv.name.clone(),
-                    group: sv.provider.clone(),
-                    hd: sv.hd,
-                    radio: sv.radio,
-                    encrypted: sv.encrypted.clone(),
-                    checked: true,
-                    program: sv.program as i64,
-                    locator: t.locator(sv.program as i64),
-                    ..Default::default()
-                });
-            }
-        }
-        progress(Progress { percent: 100, found: out.len() as i64, message: String::new() });
-        Ok(out)
+        scan_plan(self, &self.plan()?, progress).await
     }
 
     async fn open(&self, ch: &Channel) -> Result<Stream> {
-        if !ch.encrypted.is_empty() {
-            return Err(Error::Encrypted(EncryptedError { channel: ch.name.clone(), why: ch.encrypted.clone() }));
-        }
-        let (t, prog) = parse_locator(&ch.locator)?;
-        let r = match self.open_tuned(&t, Duration::from_secs(5)).await {
+        open_program(self, ch).await
+    }
+}
+
+/// Tries each frequency in the plan: lock, read what is there, move on.
+pub(crate) async fn scan_plan(card: &impl Frontend, plan: &[Tuning], progress: ProgressFn<'_>) -> Result<Vec<Channel>> {
+    let mut out: Vec<Channel> = Vec::new();
+    for (i, want) in plan.iter().enumerate() {
+        progress(Progress { percent: (i * 100 / plan.len()) as i64, found: out.len() as i64, message: format!("{:.1} MHz", mhz(want)) });
+        let (r, t) = match card.open_tuned(want, Duration::from_secs(3)).await {
             Ok(r) => r,
-            Err(TuneError::NoLock) => return Err(Error::msg(format!("no signal on {:.1} MHz: {NO_LOCK}", t.frequency as f64 / 1e6))),
+            Err(TuneError::NoLock(heard)) => {
+                tracing::debug!(topic = "tuner", mhz = mhz(want), heard, "no signal on this frequency");
+                continue;
+            }
             Err(TuneError::Other(e)) => return Err(e),
         };
-        let mut st = guarded(r);
-        if prog == 0 {
-            return Ok(st);
+        for sv in scan_mux(r, Duration::from_secs(10)).await {
+            if sv.radio && t.system == "atsc" {
+                continue;
+            }
+            out.push(Channel {
+                // One satellite frequency can carry two multiplexes, told apart by polarisation.
+                id: format!("{}{}-{}", t.frequency, t.pol, sv.program),
+                number: sv.number(&(out.len() + 1).to_string()),
+                name: sv.name.clone(),
+                group: sv.provider.clone(),
+                hd: sv.hd,
+                radio: sv.radio,
+                encrypted: sv.encrypted.clone(),
+                checked: true,
+                program: sv.program as i64,
+                locator: t.locator(sv.program as i64),
+                ..Default::default()
+            });
         }
-        let mut f = ProgramFilter::new(st.reader.take().expect("guarded"), prog as u16);
-        if let Some(g) = st.guard.clone() {
-            f = f.with_guard(g);
-        }
-        st.reader = Some(Box::pin(f));
-        Ok(st)
     }
+    progress(Progress { percent: 100, found: out.len() as i64, message: String::new() });
+    Ok(out)
+}
+
+/// Tunes a kept channel and passes on its programme alone.
+pub(crate) async fn open_program(card: &impl Frontend, ch: &Channel) -> Result<Stream> {
+    if !ch.encrypted.is_empty() {
+        return Err(Error::Encrypted(EncryptedError { channel: ch.name.clone(), why: ch.encrypted.clone() }));
+    }
+    let (t, prog) = parse_locator(&ch.locator)?;
+    let (r, _) = match card.open_tuned(&t, Duration::from_secs(5)).await {
+        Ok(r) => r,
+        Err(TuneError::NoLock(heard)) => {
+            let heard = if heard.is_empty() { heard } else { format!(" ({heard})") };
+            return Err(Error::msg(format!("no signal on {:.1} MHz: {NO_LOCK}{heard}", mhz(&t))));
+        }
+        Err(TuneError::Other(e)) => return Err(e),
+    };
+    let mut st = guarded(r);
+    if prog == 0 {
+        return Ok(st);
+    }
+    let mut f = ProgramFilter::new(st.reader.take().expect("guarded"), prog as u16);
+    if let Some(g) = st.guard.clone() {
+        f = f.with_guard(g);
+    }
+    st.reader = Some(Box::pin(f));
+    Ok(st)
 }
 
 /// Looks for DVB adapters on this machine.
@@ -532,7 +567,7 @@ mod linux {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         if !locked {
-            return Err(TuneError::NoLock);
+            return Err(TuneError::NoLock(String::new()));
         }
         let dmx = OpenOptions::new().read(true).write(true).open(format!("{dir}/demux0")).map_err(Error::from)?;
         // A larger buffer: a busy machine should not drop packets.

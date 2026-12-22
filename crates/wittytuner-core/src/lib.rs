@@ -12,6 +12,7 @@
 //! Cancellation is by dropping the future (what Go did with a context). Dropping a [`Stream`] closes it.
 
 pub mod backend;
+pub mod bda;
 pub mod capture;
 pub mod catchup;
 pub mod command;
