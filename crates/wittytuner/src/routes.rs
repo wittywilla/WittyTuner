@@ -255,6 +255,8 @@ async fn enable_all(cx: Cx, Path(id): Path<i64>, Json(b): Json<Enable>) -> Reply
 async fn check_channel(cx: Cx, Path(id): Path<i64>) -> Reply {
     admin(&cx)?;
     let a = app(Some(&cx))?;
+    // Asked by hand, a channel that was once seen to be encrypted is looked at afresh.
+    a.forget_encrypted(id);
     let r = a.check_channel(id).await;
     match r {
         Ok(()) => ok(&json!({"ok": true})),

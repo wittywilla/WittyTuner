@@ -181,7 +181,8 @@ impl Source for Satip {
             self.cfg.opt("transponders").split('\n').map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
         if lines.is_empty() {
             let ch = self.channels().await?;
-            if ch.is_empty() {
+            // An address that lists nothing yet isn't a fault; having neither is.
+            if ch.is_empty() && self.cfg.opt("playlist").is_empty() {
                 return Err(Error::msg("add transponders or a channel list address first"));
             }
             return Ok(ch);
@@ -289,6 +290,14 @@ pub async fn describe(_env: &Env, loc: &str) -> (String, String) {
 }
 
 /// Reads `root/device/friendlyName` and `root/device/X_SATIPCAP` out of a UPnP description.
+fn field_of<'a>(path: &[String], name: &'a mut String, caps: &'a mut String) -> Option<&'a mut String> {
+    match path {
+        [_, device, field] if device == "device" && field == "friendlyName" => Some(name),
+        [_, device, field] if device == "device" && field == "X_SATIPCAP" => Some(caps),
+        _ => None,
+    }
+}
+
 fn parse_description(xml: &[u8]) -> Option<(String, String)> {
     let mut r = Reader::from_reader(xml);
     let mut path: Vec<String> = Vec::new();
@@ -300,12 +309,20 @@ fn parse_description(xml: &[u8]) -> Option<(String, String)> {
             Event::End(_) => {
                 path.pop();
             }
-            Event::Text(t) if path.len() == 3 && path[1] == "device" => {
-                let text = t.as_ref().to_string();
-                match path[2].as_str() {
-                    "friendlyName" => name = text,
-                    "X_SATIPCAP" => caps = text,
-                    _ => {}
+            // Text comes in pieces around `&...;` and CDATA sections.
+            Event::Text(t) => {
+                if let Some(into) = field_of(&path, &mut name, &mut caps) {
+                    into.push_str(&t);
+                }
+            }
+            Event::CData(t) => {
+                if let Some(into) = field_of(&path, &mut name, &mut caps) {
+                    into.push_str(&t);
+                }
+            }
+            Event::GeneralRef(t) => {
+                if let Some(into) = field_of(&path, &mut name, &mut caps) {
+                    crate::xmltv::push_entity(into, &t);
                 }
             }
             Event::Eof => break,

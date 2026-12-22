@@ -493,11 +493,19 @@ pub fn discovery_answer(base: &str, tuners: i64) -> Vec<u8> {
 
 async fn answer_discovery(dev: Arc<DemoDev>, sock: UdpSocket, mut stop: watch::Receiver<bool>) {
     let mut buf = [0u8; 1500];
+    let mut faults = 0;
     loop {
         tokio::select! {
             _ = stop.changed() => return,
             r = sock.recv_from(&mut buf) => {
-                let Ok((n, from)) = r else { return };
+                // Windows reports a reply nobody waited for as an error here; a socket that only errs is given up.
+                let Ok((n, from)) = r else {
+                    faults += 1;
+                    if faults > 1000 {
+                        return;
+                    }
+                    continue;
+                };
                 if n < 8 || u16::from_be_bytes([buf[0], buf[1]]) != HDHR_DISCOVER_REQ {
                     continue;
                 }

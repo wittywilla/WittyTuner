@@ -101,6 +101,8 @@ pub const CMD_SCAN: &str = "wittytuner:tuner.scan";
 pub const CMD_HEALTH: &str = "wittytuner:tuner.health";
 /// Stops a check, keeping what it found.
 pub const CMD_HEALTH_STOP: &str = "wittytuner:tuner.healthStop";
+/// Tries again a channel once seen to be encrypted.
+pub const CMD_CHECK_AGAIN: &str = "wittytuner:channel.checkAgain";
 /// Shows or hides a channel.
 pub const CMD_CHANNEL: &str = "wittytuner:channel.enabled";
 /// Adds a guide source.
@@ -218,18 +220,28 @@ impl Manager {
                     })
                     .collect()
             }
-            FOUND => self
-                .found()
-                .await
-                .iter()
-                .map(|f| {
-                    let key = crate::manager::found_key(f);
-                    let mut r = row(&format!("found-{key}"), &f.name, &f.detail, "search");
-                    r.insert("trailing".into(), json!("Add"));
-                    command(&mut r, CMD_ADD_FOUND, &key, json!({}), "");
-                    r
-                })
-                .collect(),
+            FOUND => {
+                let list = self.found().await;
+                // An empty list alone would read as "there is nothing", when the search never finished.
+                let late = self.search_late.load(std::sync::atomic::Ordering::Relaxed).then(|| {
+                    row(
+                        "search-late",
+                        "The search took too long and was stopped",
+                        "Some devices don't answer a search: add yours by hand with its address.",
+                        "info",
+                    )
+                });
+                list.iter()
+                    .map(|f| {
+                        let key = crate::manager::found_key(f);
+                        let mut r = row(&format!("found-{key}"), &f.name, &f.detail, "search");
+                        r.insert("trailing".into(), json!("Add"));
+                        command(&mut r, CMD_ADD_FOUND, &key, json!({}), "");
+                        r
+                    })
+                    .chain(late)
+                    .collect()
+            }
             DRIVERS => self
                 .drivers()
                 .await
@@ -340,7 +352,13 @@ impl Manager {
     async fn edit_form(&self, id: i64) -> Vec<Row> {
         let Ok(t) = self.tuner(id) else { return Vec::new() };
         let Some(d) = self.drivers().await.into_iter().find(|d| d.id == t.driver) else { return Vec::new() };
-        form(&d, &t.name, &t.options)
+        let mut rows = form(&d, &t.name, &t.options);
+        let mut on = row("enabled", "Turned on", "A tuner that is off offers no channels.", "check");
+        on.insert("control".into(), json!({ "type": "switch", "name": "enabled", "value": t.enabled }));
+        let mut max = row("maxStreams", "Channels at once", "0 uses what the device says, or the module's setting.", "settings");
+        max.insert("control".into(), json!({ "type": "field", "name": "maxStreams", "value": t.max_streams.to_string() }));
+        rows.extend([on, max]);
+        rows
     }
 
     async fn tuner_rows(&self, id: i64) -> Vec<Row> {
@@ -422,7 +440,10 @@ impl Manager {
             .map(|c| {
                 let v = &c.view;
                 let mut sub = Vec::new();
-                if v.security == "encrypted" {
+                let seen = v.security == "encrypted" && self.only_seen_encrypted(v.id);
+                if seen {
+                    sub.push("Encrypted when last tried. Select to check it again".to_string());
+                } else if v.security == "encrypted" {
                     sub.push("Encrypted: can't be played here".to_string());
                 }
                 if c.auto_hidden {
@@ -443,7 +464,11 @@ impl Manager {
                     if v.radio { "radio" } else { "tv" },
                 );
                 r.insert("trailing".into(), json!(if v.enabled { "Shown" } else { "Hidden" }));
-                command(&mut r, CMD_CHANNEL, &v.id.to_string(), json!({"enabled": !v.enabled}), "");
+                if seen {
+                    command(&mut r, CMD_CHECK_AGAIN, &v.id.to_string(), json!({}), "");
+                } else {
+                    command(&mut r, CMD_CHANNEL, &v.id.to_string(), json!({"enabled": !v.enabled}), "");
+                }
                 r
             })
             .collect()

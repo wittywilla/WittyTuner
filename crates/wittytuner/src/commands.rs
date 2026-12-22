@@ -11,7 +11,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use witty::{Answer, Cx, Problem, module::CommandRequest};
 
 /// The names a page's commands have, as the module registers them.
-pub const NAMES: [&str; 16] = [
+pub const NAMES: [&str; 17] = [
     "found.add",
     "tuner.add",
     "tuner.update",
@@ -23,6 +23,7 @@ pub const NAMES: [&str; 16] = [
     "tuner.health",
     "tuner.healthStop",
     "channel.enabled",
+    "channel.checkAgain",
     "channel.guide",
     "guide.add",
     "guide.remove",
@@ -114,7 +115,17 @@ pub async fn run(cx: Cx, name: &'static str, q: CommandRequest) -> Result<Answer
             // What the form doesn't show it doesn't send, and that stays as it was.
             let mut o = cur.options.clone();
             o.extend(options(&q));
-            match a.update(tuner, Some(&name), Some(o), None, None).await {
+            let enabled = q.params.get("enabled").and_then(Value::as_bool);
+            // A form's number comes as text; left empty, the device's own limit is used.
+            let max = q.params.get("maxStreams").and_then(|v| match v {
+                Value::String(s) if s.trim().is_empty() => Some(0),
+                Value::String(s) => s.trim().parse().ok(),
+                v => v.as_i64(),
+            });
+            if q.params.contains_key("maxStreams") && !max.is_some_and(|m| (0..=64).contains(&m)) {
+                return Ok(errors("maxStreams", "A number from 0 to 64. 0 uses the device's own limit."));
+            }
+            match a.update(tuner, Some(&name), Some(o), enabled, max).await {
                 Ok(_) => Ok(done_and_close("Settings saved")),
                 Err(f) => wrong(&cur.driver, &cur.name, f),
             }
@@ -155,6 +166,16 @@ pub async fn run(cx: Cx, name: &'static str, q: CommandRequest) -> Result<Answer
             a.set_enabled(&[id(&q)?], flag(&q, "enabled"));
             changed(&a).await;
             Ok(refresh(""))
+        }
+        "channel.checkAgain" => {
+            let channel = id(&q)?;
+            a.forget_encrypted(channel);
+            let said = match a.check_channel(channel).await {
+                Ok(()) => "It plays now".to_owned(),
+                Err(f) => crate::check::sentence(&f.words()),
+            };
+            changed(&a).await;
+            Ok(refresh(&said))
         }
         "channel.guide" => {
             a.set_match(id(&q)?, &text(&q, "epg"))?;

@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use witty::{
     Problem,
-    host::{EmitEvent, HostClient},
+    host::{EmitEvent, HostClient, TaskNew, TaskPatch, TaskPatchState},
 };
 
 /// One channel id of the guide, as `tv.guide.ingest` `ids` lists it.
@@ -88,6 +88,12 @@ pub trait Host: Send + Sync {
     async fn tools(&self) -> Tools;
     /// The owner's settings.
     async fn prefs(&self) -> Prefs;
+    /// Puts a piece of work on the server's Tasks page. `None` where there is no such page.
+    async fn task_start(&self, _title: &str) -> Option<String> {
+        None
+    }
+    /// Ends it, with a line saying how.
+    async fn task_end(&self, _task: Option<String>, _ok: bool, _said: &str) {}
 }
 
 /// The words for a failed host call: its title, never anything the call carried.
@@ -126,6 +132,23 @@ impl Host for CxHost {
         let Ok(t) = self.0.list_tools().await else { return Tools::default() };
         let find = |n: &str| t.tools.iter().find(|x| x.name == n).map(|x| x.path.clone());
         Tools { ffmpeg: find("ffmpeg"), ffprobe: find("ffprobe") }
+    }
+
+    async fn task_start(&self, title: &str) -> Option<String> {
+        let t = TaskNew { title: title.into(), ..Default::default() };
+        self.0.create_task(&t).await.ok().map(|t| t.id)
+    }
+
+    async fn task_end(&self, task: Option<String>, ok: bool, said: &str) {
+        let Some(id) = task else { return };
+        let p = TaskPatch {
+            state: Some(if ok { TaskPatchState::Done } else { TaskPatchState::Failed }),
+            result: Some(said.chars().take(200).collect()),
+            ..Default::default()
+        };
+        if let Err(e) = self.0.patch_task(&id, &p).await {
+            tracing::debug!(topic = "tuner", "a task couldn't be ended: {}", words(&e));
+        }
     }
 
     async fn prefs(&self) -> Prefs {
@@ -201,6 +224,17 @@ impl Host for LiveHost {
         match self.get() {
             Some(h) => h.tools().await,
             None => Tools::default(),
+        }
+    }
+    async fn task_start(&self, title: &str) -> Option<String> {
+        match self.get() {
+            Some(h) => h.task_start(title).await,
+            None => None,
+        }
+    }
+    async fn task_end(&self, task: Option<String>, ok: bool, said: &str) {
+        if let Some(h) = self.get() {
+            h.task_end(task, ok, said).await;
         }
     }
     async fn prefs(&self) -> Prefs {

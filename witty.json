@@ -58,6 +58,10 @@
       "why": "Hands the guide it reads to WittyTV, which keeps the programmes, and learns which channels it matched."
     },
     {
+      "capability": "tasks",
+      "why": "Shows channel scans and guide reads on the server's Tasks page."
+    },
+    {
       "capability": "events.emit",
       "why": "Says when channels were added, removed or changed."
     }
