@@ -194,6 +194,7 @@ async fn a_channel_check_tries_every_channel_and_keeps_what_it_found() {
     let s = r.m.start_health(t).unwrap();
     assert!(s.running && s.total == 3, "{s:?}");
     assert_eq!(r.m.start_health(t).unwrap().started, s.started, "starting it again changes nothing");
+    assert_eq!(r.m.follow(t), Some(3), "its page follows the check");
     let done = tokio::time::timeout(Duration::from_secs(40), async {
         loop {
             let s = r.m.health_of(t).unwrap();
@@ -206,6 +207,7 @@ async fn a_channel_check_tries_every_channel_and_keeps_what_it_found() {
     .await
     .unwrap();
     assert_eq!((done.done, done.ok, done.failing), (3, 2, 1));
+    assert_eq!(r.m.follow(t), None, "and is left alone when nothing is changing");
     let of = |id: i64| r.m.all_channels().into_iter().find(|c| c.id == id).unwrap().health;
     assert_eq!([of(ids[0]), of(ids[1]), of(ids[2])], ["ok", "failing", "ok"]);
     assert!(!r.m.doctor().ok, "the module's own check names the failing one");

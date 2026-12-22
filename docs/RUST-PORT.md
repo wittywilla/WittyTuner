@@ -157,3 +157,7 @@ for `tv.tuner` `open` and `recheck` name a channel and a slot that the harness h
 `not-found` (a contract/fixture gap, not a module fault). The memory limit was lowered to 128 MB for that test.
 `cargo check --target x86_64-pc-windows-msvc` cannot be done from this Mac: `ring` compiles C with a Windows-targeting
 clang, which is absent; the Windows CI or `windows-pc` has to confirm it.
+
+## For the second SDK pin
+
+Nothing here waits for it: only the pins in `crates/wittytuner/Cargo.toml` and `crates/faketuner/Cargo.toml` move.
