@@ -891,6 +891,11 @@
           "props": {
             "text": "Not every tuner can do this: on Windows it depends on the card's driver. When a driver can't switch the dish, the scan says so."
           }
+        },
+        {
+          "id": "back",
+          "component": "Button",
+          "props": { "label": "Back", "variant": "secondary", "back": true }
         }
       ]
     },
