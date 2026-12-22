@@ -7,7 +7,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
-  - package-ecosystem: gomod
+  - package-ecosystem: cargo
     target-branch: testing
     directory: /
     schedule:
