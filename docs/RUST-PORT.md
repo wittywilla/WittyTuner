@@ -57,7 +57,7 @@ minutes, which reads only the sources due (default every 12 hours).
 | TUN-025 guide ids | done | `GET /guides/ids` from `tv.guide.ingest` `ids`. |
 | TUN-026 review | done | `channels_are_matched_to_the_guide_and_a_manual_match_is_remembered`. |
 | TUN-029 add a found tuner | done | `POST /found/{key}`; the key is a hash of what was found, so no address is in a row. |
-| TUN-030 setup step | partial | The step (`extends.setup`) opens `wittytuner-setup`, a six-page wizard (below), and **skipping** works: a button runs the catalogue's `setup.skip` (`the_pages_sources_commands_and_routes_agree_and_every_icon_exists`). SDK gap: no Host call and no catalogue command marks a step **done** (at `sdk/witty-0.10` 3c0665c the catalogue's `commands.json` lists `setup.done`, marked pending, but the generated `catalogue.json` leaves it out of a Button's `op` values, so `witty check --strict` refuses it with SD1012). The last page's Finish runs `setup.skip`, so a finished setup is recorded as put off. |
+| TUN-030 setup step | done | The step (`extends.setup`) opens `wittytuner-setup`, a six-page wizard (below). **Skip for now** runs the catalogue's `setup.skip` and the last page's **Finish setup** runs `setup.done`, both for `{module: wittytuner, step: tv}`. `the_setup_wizard_steps_from_the_kind_to_the_end`, `the_pages_sources_commands_and_routes_agree_and_every_icon_exists`. The SDK's catalogue still marks both commands pending: a server that doesn't serve them yet answers 501, and `witty check` warns. |
 | TUN-031 channels | done | `a_tuner_is_added_and_its_channels_answer_the_contract` validates against the contract. |
 | BIM-134 clear alternatives | done | `clearAlternatives` on `tv.tuner` `channels` (`alternatives.rs`): channels that are encrypted or would play without sound (AC-4) list up to 8 same-station channels known clear, ranked call sign, the same over-the-air number (5.1 = 5-1; another programme such as 5.2 never counts), name; then healthy first; then ATSC 1.0 first. Tests `an_encrypted_atsc3_channel_gets_its_atsc1_twin`, `a_channel_with_unplayable_sound_gets_one`, `what_is_not_known_to_play_clear_is_never_offered`, `ranking_is_station_then_health_then_atsc1`, `at_most_eight_and_none_when_empty`, `another_programme_of_the_station_is_not_an_alternative`, `clear_alternatives_answer_the_contract`. Silent means AC-4 audio; the module cannot see the server's decoders or a run's findings. |
 | BIM-135 unencrypted ATSC 3.0 plays | done | A network-tuner channel the device names as HEVC / AC-4 (`atsc3`) and does not mark protected is listed as ATSC 3.0, opens through the manager, streams through the stream route's body, and shows `clear` (the device checked it, and the host's `note` keeps it); the one the device marks protected is refused. Test `a_clear_atsc3_channel_plays_and_shows_clear` (`tests_playing.rs`, a fake device on 127.0.0.1).",
@@ -80,7 +80,7 @@ minutes, which reads only the sources due (default every 12 hours).
 | TUN-066 health workers | partial | See TUN-015. |
 | TUN-067 guide index cache | done | 30 s cache (`guide_index`), dropped when channels or guide change. |
 | TUN-070 streams at once | done | `settings.json` and per-tuner `maxStreams`; `status_and_the_limit`. |
-| TUN-089 setup row | partial | See TUN-030: skipped is done, done is an SDK gap. |
+| TUN-089 setup row | done | See TUN-030: skipped is `setup.skip`, done is `setup.done`. `the_setup_wizard_steps_from_the_kind_to_the_end`. |
 | TUN-090 overview | done | Section `overview` on the tuners page and the last setup page: tuners (on, not working), channels (shown, hidden, encrypted), working and failing, guide sources and matches. `the_overview_counts_tuners_channels_health_and_the_guide`. |
 | TUN-091, 092 filters | done | Source params `group`, `country`, `language` (and `filter`, which holds several) on `wittytuner.channels`, applied on the server beside `q`; the tuner page's Filters rows open `wittytuner-filter`, whose choices are counted among what the other filters let through. `channels_are_filtered_by_group_country_and_language_on_the_server`, `filter_rows_offer_only_what_the_channels_have_and_lead_back_to_the_tuner`, `a_filter_reads_back_what_it_wrote`. SDK gap: `FilterBar` knows only the library filters (genre, decade, ...), not these, and `SearchBox` on a module page opens the global search, so the name/number search is a source param with no field drawn. |
 | TUN-093 list actions | done for the tuner | Show/hide, check and scan are there. Renumber and merge belong to WittyTV. |
@@ -120,8 +120,8 @@ Features the Go module never had. One line each, with the tests that prove them.
 - `backups` is a boolean in the contract. This module accepts a list of channel ids and tries them in order; `true`
   alone names none.
 - The emit type must match `^[a-z][a-z0-9-]{0,63}$`, so the event is `channels-changed`, not `channelsChanged`.
-- No Host call and no catalogue command marks a setup step done; only `setup.skip` exists.
-- SDUI 9 has no `Answer` with `replace`/`go` yet, so the wizard is one page per step. It has no `Table`, `Progress` or `showIf` at the pinned rev either.
+- The catalogue's `setup.skip` and `setup.done` are still marked pending: the pages offer them, and a server that doesn't serve them yet answers 501.
+- SDUI 9 has no `Answer` with `replace`/`go` yet, so the wizard is one page per step.
 - A guide source of the owner's own is a source id of its own, not tied to a tuner.
 
 ## Windows

@@ -635,6 +635,17 @@ async fn a_tuner_says_how_well_its_kind_has_been_tried() {
 
 #[tokio::test]
 async fn the_setup_wizard_steps_from_the_kind_to_the_end() {
+    // Finish marks the step done and Skip puts it off, both for this module's own step.
+    let screens: Value = serde_json::from_str(include_str!("../../../screens.json")).unwrap();
+    let button = |page: &str, id: &str| {
+        let pages = screens["pages"].as_array().unwrap();
+        let page = pages.iter().find(|p| p["id"] == page).unwrap();
+        page["sections"].as_array().unwrap().iter().find(|s| s["id"] == id).unwrap()["props"].clone()
+    };
+    for (page, id, op) in [("wittytuner-setup", "skip", "setup.skip"), ("wittytuner-setup-done", "finish", "setup.done")] {
+        let props = button(page, id);
+        assert_eq!((&props["op"], &props["params"]), (&json!(op), &json!({"module": "wittytuner", "step": "tv"})), "{id}");
+    }
     let r = rig();
     let id = r.tuner().await;
     let t = req(&[("tuner", json!(id))]);
@@ -744,7 +755,7 @@ async fn the_pages_sources_commands_and_routes_agree_and_every_icon_exists() {
         walk(p["sections"].as_array().unwrap(), &mut all);
         for s in all {
             if let Some(op) = s["props"]["op"].as_str() {
-                assert!(ops.contains(&op) || op == "setup.skip", "{op} on {}", p["id"]);
+                assert!(ops.contains(&op) || ["setup.skip", "setup.done"].contains(&op), "{op} on {}", p["id"]);
             }
             if let Some(to) = s["props"]["to"].as_str() {
                 assert!(pages.contains(&to.trim_start_matches("/page/")), "{to}");
