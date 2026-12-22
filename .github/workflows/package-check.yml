@@ -1,0 +1,49 @@
+# Packs the module as a server gets it, for every platform, and checks that the package needs nothing
+# installed and holds no decryption library. A person starts it, or a pull request into main or alpha.
+# Nothing is signed or published.
+name: package-check
+on:
+  pull_request:
+    branches: [main, alpha]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: package-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Rust, and llvm-objdump to list what a program loads
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+          rustup component add llvm-tools
+          echo "OBJDUMP=$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/llvm-objdump" >> "$GITHUB_ENV"
+      - name: A C compiler for musl
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends musl-tools
+      - uses: wittywilla/WittyMediaSDK@34772969b8f5627f186ce9a20e5abcaf39593c90
+        with:
+          strict: "true"
+          pack: "true"
+      - name: Nothing to install, nothing that decrypts
+        run: |
+          py=$(command -v python3 || command -v python)
+          for p in dist/*.wmod; do "$py" scripts/check-package.py "$p" "$OBJDUMP"; done

@@ -1,0 +1,27 @@
+# Made by witty new, and kept the same by witty workflows. Run it from the Actions tab to make a
+# testing or nightly build: packages for every system, with a date for a version, as artifacts of the
+# run. Nothing is signed or published, and it needs no key. See docs/RELEASING.md in https://github.com/wittywilla/WittyMediaSDK.
+name: build
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "testing: for people to try. nightly: the module as it is now."
+        type: choice
+        options: [testing, nightly]
+        default: testing
+      build:
+        description: Which build of today it is, from 1
+        type: number
+        default: 1
+
+permissions: {}
+
+jobs:
+  build:
+    permissions:
+      contents: read
+    uses: wittywilla/WittyMediaSDK/.github/workflows/module-build.yml@34772969b8f5627f186ce9a20e5abcaf39593c90
+    with:
+      channel: ${{ inputs.channel }}
+      build: ${{ fromJSON(inputs.build) }}
