@@ -13,6 +13,9 @@ What changed in WittyTuner, newest first. What changed before it had a repositor
 
 ### What's changed
 
+- **An encrypted stream is stopped before anything asks for its key.** FFmpeg asks for the key of an HLS playlist the moment it sees one. Every stream over HTTP now goes through a gate inside WittyTuner that reads each playlist first: a key stops the stream at once, the channel is marked as encrypted, and nothing asks for the key. A playlist can't send FFmpeg to any other place, and the stream's address and login are no longer on FFmpeg's command line.
+- **A playlist from the internet can't use a DASH stream.** Such a stream names addresses of its own that nothing could hold to the internet. One on your home network still plays.
+- **Testing a channel says when it turned out to be encrypted** instead of that no signal came.
 - **Finishing the setup step marks it done.** The last page's Finish setup runs `setup.done`; before, it recorded the step as skipped.
 - **On WittyModule `sdk/witty-0.10` bf76ef2.**
 - **On WittyModule `sdk/witty-0.10` 3d84495 (SDUI Answer).** The page commands are `wittytuner:<name>` (`wittytuner:tuner.add`), and every one is a `uiCommand` that answers 200 with an SDUI Answer: `refresh` where it used to say nothing, and a wrong field in `errors` so the form stays open.  The server's module routes are at `/api/v2/modules/wittytuner/…`.

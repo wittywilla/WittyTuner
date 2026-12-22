@@ -46,10 +46,10 @@ minutes, which reads only the sources due (default every 12 hours).
 | TUN-009 refresh | done | `a_changed_channel_id_keeps_its_record_and_a_vanished_one_is_kept_hidden`. Overrides are WittyTV's. |
 | TUN-010 scan | partial | start/progress/finish proven (`a_scan_reports_progress_and_ends`); real DVB, SAT>IP and network scans need hardware. |
 | TUN-011 scan progress | done | `a_scan_reports_progress_and_ends`. |
-| TUN-012 test a channel | partial | `check.rs` (8 s listen, guard, ffprobe summary); needs a real stream, so unproven. |
+| TUN-012 test a channel | done | `check.rs`: 8 seconds are read, the guard looks at them and FFprobe says what they hold. `testing_a_channel_says_what_arrived` tests a live HLS channel with the real FFmpeg, and one that is off the air. |
 | TUN-013 list channels | done | `a_tuner_is_added_and_its_channels_answer_the_contract`. |
 | TUN-014 show/hide all | done | `hiding_and_showing_channels_and_the_doctor`. |
-| TUN-015..017 health check | partial | start, progress, stop in `health.rs`; opening a channel needs a real stream (or FFmpeg), so the workers are unproven. |
+| TUN-015..017 health check | done | `health.rs`. `a_channel_check_tries_every_channel_and_keeps_what_it_found`, `stopping_a_channel_check_ends_it_and_keeps_what_it_found`, over live HLS channels with the real FFmpeg. |
 | TUN-018 edit a channel | WittyTV's | Not stored here. |
 | TUN-019 bulk | done for the tuner | Enable/disable (`PUT /channels/enabled`, `PUT /tuners/{id}/channels/enabled`; the setup's `wittytuner:tuner.showAll`; `the_setup_wizard_steps_from_the_kind_to_the_end`). Renumber and merge belong to WittyTV, which owns overrides and merges; they are not built here. |
 | TUN-020 duplicates | done for the tuner | The read-only list (`duplicates_group_by_name_and_health`). Merging belongs to WittyTV. |
@@ -59,14 +59,22 @@ minutes, which reads only the sources due (default every 12 hours).
 | TUN-029 add a found tuner | done | `POST /found/{key}`; the key is a hash of what was found, so no address is in a row. |
 | TUN-030 setup step | done | The step (`extends.setup`) opens `wittytuner-setup`, a six-page wizard (below). **Skip for now** runs the catalogue's `setup.skip` and the last page's **Finish setup** runs `setup.done`, both for `{module: wittytuner, step: tv}`. `the_setup_wizard_steps_from_the_kind_to_the_end`, `the_pages_sources_commands_and_routes_agree_and_every_icon_exists`. The SDK's catalogue still marks both commands pending: a server that doesn't serve them yet answers 501, and `witty check` warns. |
 | TUN-031 channels | done | `a_tuner_is_added_and_its_channels_answer_the_contract` validates against the contract. |
+| BIM-139 keys never reach FFmpeg | done | `gate.rs` stands between FFmpeg and every stream over HTTP. `every_kind_of_key_is_refused`, `a_playlist_dressed_as_a_segment_is_refused`, `a_scrambled_segment_is_refused_and_a_clear_one_passes_whole`, `a_stream_that_turns_into_a_key_is_refused_for_good`, `ffmpeg_never_sees_a_key_that_comes_later`. |
+| BIM-140 addresses stay out of FFmpeg | done | `every_address_is_rewritten`, `the_command_line_holds_only_the_gate`, `it_needs_its_secret`, `whatever_comes_out_names_only_the_gate` (random playlists). |
+| BIM-141 what the stream's server needs | done | `the_server_gets_what_it_wants_to_see`, `a_login_is_not_sent_on_to_another_host`, `every_address_is_rewritten`. |
+| BIM-142 internet and home kept apart | done | `from_the_internet_it_stays_there`, `at_home_it_refuses_a_cloud_hosts_own_address`. |
+| BIM-143 DASH | done | `a_dash_stream_opens_at_home`, `dash_from_the_internet_is_refused`. |
+| BIM-144 bounded names | done | `it_remembers_a_bounded_number`, `every_address_is_rewritten`. |
+| BIM-181 guide from the broadcast | done | `mpegts::tests`: `eit`, `atsc_eit`, `vct`, `sdt`, `dvb_text_cases`, `guard_collects_guide`. |
+| BIM-182 scrambling guard | done | `mpegts::tests`: `guard_stops_an_encrypted_stream`, `guard_ignores_null_packets`, `guard_passes_a_clear_stream_unchanged`. |
 | BIM-134 clear alternatives | done | `clearAlternatives` on `tv.tuner` `channels` (`alternatives.rs`): channels that are encrypted or would play without sound (AC-4) list up to 8 same-station channels known clear, ranked call sign, the same over-the-air number (5.1 = 5-1; another programme such as 5.2 never counts), name; then healthy first; then ATSC 1.0 first. Tests `an_encrypted_atsc3_channel_gets_its_atsc1_twin`, `a_channel_with_unplayable_sound_gets_one`, `what_is_not_known_to_play_clear_is_never_offered`, `ranking_is_station_then_health_then_atsc1`, `at_most_eight_and_none_when_empty`, `another_programme_of_the_station_is_not_an_alternative`, `clear_alternatives_answer_the_contract`. Silent means AC-4 audio; the module cannot see the server's decoders or a run's findings. |
 | BIM-135 unencrypted ATSC 3.0 plays | done | A network-tuner channel the device names as HEVC / AC-4 (`atsc3`) and does not mark protected is listed as ATSC 3.0, opens through the manager, streams through the stream route's body, and shows `clear` (the device checked it, and the host's `note` keeps it); the one the device marks protected is refused. Test `a_clear_atsc3_channel_plays_and_shows_clear` (`tests_playing.rs`, a fake device on 127.0.0.1).",
 "| BIM-136 playlist channel checked by playing | done | A playlist channel with no licence lines shows `unknown`. The host's guard decides what a stream shows and reports it with `note`; the module never inspects the stream it hands over. Test `a_playlist_channel_is_found_clear_by_playing_it` (`tests_playing.rs`) stands in for the host: it opens through the manager, reads the stream to the end, runs wittytuner-core's guard (the same logic the host runs) over the bytes, and reports with `note`. A clear stream ends `clear`; a scrambled one is stopped by the guard, ends `encrypted`, and the next open is refused with problem code `encrypted`. Also proven through the real `note` call with the contract checked: test `a_hosts_note_through_the_contract_marks_a_played_channel` (`tests_host.rs`) runs the module as the child of a `witty-host`, calls `tv.tuner` `channels` and `note` as the server would (request and answer checked against `features/tv.tuner.json`), sees `unknown` become `clear` (and `encrypted` for a scrambled stream), and gets 400 `WM3002` for a malformed note. `open` is not called there: the host's egress never reaches 127.0.0.1.",
 
-| TUN-032 open | partial | Refusals and backups proven (`refused_opens_say_why_without_addresses`); the answer is the route alone, no ticket, query refused by the schema (`an_open_answer_is_only_a_route_and_slots_cant_be_guessed`); a stream that plays needs a real source or FFmpeg. |
+| TUN-032 open | done | Refusals and backups (`refused_opens_say_why_without_addresses`); the answer is the route alone (`an_open_answer_is_only_a_route_and_slots_cant_be_guessed`); a live HLS channel plays, a backup in place of a dead one: `a_live_channel_plays_as_mpeg_ts_until_a_key_appears`. |
 | TUN-033 stream | partial | `GET /stream/{slot}` host-only (`the_stream_route_is_host_only`); a body once, release on end. Unproven against a host: no witty-host read test yet, as `witty-host` is not a dependency of this crate. |
 | TUN-034 release | done | `release` drops the slot (frees the tuner); contract shape. |
-| TUN-035 recheck | partial | Wired to the driver's `recheck`; needs a real HLS/key stream. |
+| TUN-035 recheck | done | `asking_again_finds_a_key_that_came_later`. The gate (`gate.rs`) finds a key sooner, as FFmpeg reads the playlist. |
 | TUN-036 note | done | `refused_opens_say_why_without_addresses` (encrypted then clear). |
 | TUN-037 settings page | done | Screens `wittytuner` (tuners, found, kinds, guides, review) and `settings.json`. |
 | TUN-038 setup wizard | done (screens) | Pages `wittytuner-setup` (kind: found devices, kinds, tuners already added, skip), `-setup-details` (the form), `-setup-channels`, `-setup-try`, `-setup-guide`, `-setup-done`, each with Back and Next rows from `wittytuner.setupNav`. The SDK has no `Answer` with `replace`/`go` yet, so one page per step, joined by routes; all rows are focusable lists, so a remote works. `the_setup_wizard_steps_from_the_kind_to_the_end`. |
@@ -75,9 +83,9 @@ minutes, which reads only the sources due (default every 12 hours).
 | TUN-058 guide warning | done | `GuideView.warning` (stale over 2 days with an error, or ends within 12 hours). |
 | TUN-062 doctor | done | `hiding_and_showing_channels_and_the_doctor`. |
 | TUN-063 uninstall | done | `data_survives_a_restart_and_goes_with_an_uninstall`; `data.uninstall: ask`. |
-| TUN-064 start-up | partial | Sources start on demand (idle costs nothing); the demo tuner starts when first used. |
+| TUN-064 start-up | done | Sources start when first wanted, so starting costs nothing: `a_saved_tuner_plays_after_a_restart`; the demo tuner is offered only when the owner allows it: `the_demo_tuner_is_off_until_the_owner_allows_it`. |
 | TUN-065 guide job | done | Manifest job, not a loop. |
-| TUN-066 health workers | partial | See TUN-015. |
+| TUN-066 health workers | done | See TUN-015. |
 | TUN-067 guide index cache | done | 30 s cache (`guide_index`), dropped when channels or guide change. |
 | TUN-070 streams at once | done | `settings.json` and per-tuner `maxStreams`; `status_and_the_limit`. |
 | TUN-089 setup row | done | See TUN-030: skipped is `setup.skip`, done is `setup.done`. `the_setup_wizard_steps_from_the_kind_to_the_end`. |
@@ -131,8 +139,7 @@ Linux only; capture cards and network tuners are the Windows kinds. Not yet run 
 
 ## Unproven (needs real hardware or services)
 
-DVB, SAT>IP and network tuner scans and streams; an IPTV provider; a real stream through `open` and `/stream/{slot}`;
-the host's own read of the stream route; the channel test and the health workers against a live signal.
+DVB, SAT>IP and network tuner scans and streams from real devices; the host's own read of the stream route.
 
 ## Check results (last run)
 

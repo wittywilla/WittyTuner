@@ -26,6 +26,7 @@ pub(crate) struct Fake {
     forgotten: Mutex<Vec<String>>,
     pub(crate) changed: Mutex<u32>,
     demo: bool,
+    pub(crate) tools: Tools,
 }
 
 #[async_trait]
@@ -45,7 +46,7 @@ impl Host for Fake {
         *self.changed.lock().unwrap() += 1;
     }
     async fn tools(&self) -> Tools {
-        Tools::default()
+        self.tools.clone()
     }
     async fn prefs(&self) -> Prefs {
         Prefs { demo: self.demo, ..Prefs::default() }

@@ -66,6 +66,48 @@ fn lnb_chooses_the_oscillator() {
     assert_eq!(d.lnb(&high), (12_187_000 - 10_600_000, true));
 }
 
+/// The form's settings as a person first sees them: what each starts at, and what can be chosen.
+#[test]
+fn the_settings_start_where_the_form_says() {
+    let env = Env::default();
+    let all = crate::tuner::drivers(&env);
+    let field = |driver: &str, name: &str| {
+        let d = all.iter().find(|d| d.id == driver).unwrap();
+        let f = d.fields.iter().find(|f| f.key == name).unwrap_or_else(|| panic!("{driver} has no {name}"));
+        (f.default.clone(), f.options.clone())
+    };
+    let systems = ["atsc", "qam-us", "dvbt", "dvbt2", "dvbc", "dvbs", "dvbs2", "isdbt"];
+    assert_eq!(field("dvb", "system"), ("atsc".into(), systems.map(String::from).into()));
+    assert_eq!(field("dvb", "bandwidth"), ("8".into(), ["6", "7", "8"].map(String::from).into()));
+    assert_eq!(field("v4l2", "standard"), (String::new(), ["", "ntsc", "pal", "secam"].map(String::from).into()));
+    for (driver, name, at) in [
+        ("dvb", "lnbLow", "9750000"),
+        ("dvb", "lnbHigh", "10600000"),
+        ("dvb", "lnbSwitch", "11700000"),
+        ("v4l2", "device", "/dev/video0"),
+        ("v4l2", "input", "0"),
+    ] {
+        assert_eq!(field(driver, name).0, at, "{driver} {name}");
+    }
+}
+
+/// What a person chose decides what is scanned and how a satellite dish is asked.
+#[test]
+fn the_settings_do_what_they_say() {
+    let with = |o: &[(&str, &str)]| {
+        let options = o.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        Dvb::new(Config { options, ..Default::default() }, Env::default(), 0)
+    };
+    let wide = with(&[("system", "dvbt")]).plan().unwrap();
+    assert!(wide[0].bandwidth == 8_000_000 && wide[0].frequency == 474_000_000, "8 MHz unless something else is chosen");
+    let narrow = with(&[("system", "dvbt2"), ("bandwidth", "7")]).plan().unwrap();
+    assert!(narrow.iter().all(|t| t.system == "dvbt2" && t.bandwidth == 7_000_000) && narrow[0].frequency == 177_500_000);
+    assert!(with(&[("system", "smoke")]).plan().is_err());
+    let dish = with(&[("system", "dvbs2"), ("lnbLow", "9000000"), ("lnbHigh", "10000000"), ("lnbSwitch", "11000000")]);
+    let at = |frequency| dish.lnb(&Tuning { frequency, ..Default::default() });
+    assert_eq!((at(10_900_000), at(11_100_000)), ((1_900_000, false), (1_100_000, true)));
+}
+
 #[test]
 fn the_driver_checks_its_settings() {
     let mk = |o: &[(&str, &str)]| {

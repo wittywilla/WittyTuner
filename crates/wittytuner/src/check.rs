@@ -19,7 +19,7 @@ use std::{
 };
 use tokio::io::AsyncWriteExt;
 use witty::module::CheckResult;
-use wittytuner_core::error::{ENCRYPTED_EXPLAIN, refusal_message};
+use wittytuner_core::error::{ENCRYPTED_EXPLAIN, Error, refusal_message};
 
 /// Where encrypted channels are explained: a page of this module.
 pub const HELP_PAGE: &str = "/page/wittytuner-encrypted";
@@ -293,6 +293,14 @@ impl Manager {
             res.clear = g.verified();
         }
         drop(reader);
+        // A stream that comes through the gate is stopped there, and says so in its error.
+        let locked = err.as_ref().and_then(|e| e.get_ref()).and_then(|e| e.downcast_ref::<Error>()).map(Fail::of);
+        if let Some(f @ Fail::Encrypted(_)) = locked {
+            let _ = std::fs::remove_file(&tmp);
+            res.clear = false;
+            res.problem = Some(Problem { help_url: HELP_PAGE.into(), ..problem("encrypted", f.words(), "") });
+            return Ok(res);
+        }
         if got == 0 {
             let msg = match &err {
                 Some(e) => format!("The stream stopped before anything arrived: {}.", public_text(&e.to_string())),

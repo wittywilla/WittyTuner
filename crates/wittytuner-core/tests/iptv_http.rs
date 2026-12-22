@@ -465,3 +465,12 @@ async fn archive_from_elsewhere_cant_lead_home() {
 
 #[allow(dead_code)]
 fn _unused(_: HashMap<String, String>) {}
+
+/// At home a DASH manifest is the owner's business. (The internet's: `dash_from_the_internet_is_refused`.)
+#[tokio::test]
+async fn a_dash_stream_opens_at_home() {
+    let srv = serve(|_| Resp::ok(r#"<?xml version="1.0"?><MPD><Period></Period></MPD>"#)).await;
+    let url = format!("{}/live.mpd", srv.url());
+    let st = open_stream(&url).await.expect("the owner's own");
+    assert!(st.verified && st.input.contains(&url), "{:?}", st.input);
+}

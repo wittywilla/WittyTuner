@@ -195,6 +195,15 @@ async fn guard_stops_an_encrypted_stream() {
     assert!(matches!(h.fatal(), Some(crate::Error::Scrambled)));
 }
 
+/// The filler of a multiplex says nothing about the programme, whatever its bits are.
+#[tokio::test]
+async fn guard_ignores_null_packets() {
+    let data: Vec<u8> = (0..3000).flat_map(|_| ts_packet(0x1fff, true)).collect();
+    let (g, h) = Guard::new(chunked(data.clone(), 4096));
+    let out: Vec<u8> = g.map(|r| r.unwrap()).collect::<Vec<_>>().await.concat();
+    assert!(out == data && h.fatal().is_none() && !h.verified(), "nor does it show the stream is clear");
+}
+
 #[tokio::test]
 async fn guard_passes_a_clear_stream_unchanged() {
     // The odd stray bit is not encryption.

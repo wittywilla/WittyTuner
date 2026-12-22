@@ -18,6 +18,7 @@ pub mod command;
 pub mod demo;
 pub mod dvb;
 pub mod error;
+pub mod gate;
 pub mod helperenv;
 pub mod hls;
 pub mod iptv;

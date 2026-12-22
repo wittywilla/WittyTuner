@@ -335,3 +335,15 @@ proptest! {
         let _ = crate::hls::parse_hls_attrs(&s);
     }
 }
+
+/// A DASH manifest could send FFmpeg to the home network.
+#[test]
+fn dash_from_the_internet_is_refused() {
+    let plain = br#"<MPD><Period><BaseURL>http://192.168.1.1/admin</BaseURL></Period></MPD>"#;
+    let e = check_dash(plain, true, "Live").unwrap_err();
+    assert!(!is_encrypted(&e) && e.to_string().contains("internet") && !e.to_string().contains("192.168"), "{e}");
+    assert!(check_dash(plain, false, "Live").is_ok());
+    for from_internet in [true, false] {
+        assert!(is_encrypted(&check_dash(b"<MPD><ContentProtection/></MPD>", from_internet, "Live").unwrap_err()));
+    }
+}

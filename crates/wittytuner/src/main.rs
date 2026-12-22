@@ -29,6 +29,8 @@ mod tests_beyond;
 #[cfg(test)]
 mod tests_host;
 #[cfg(test)]
+mod tests_live;
+#[cfg(test)]
 mod tests_playing;
 
 /// The module: what `main` runs, and what the host test runs as its child.

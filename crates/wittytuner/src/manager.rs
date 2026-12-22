@@ -144,6 +144,8 @@ impl Drop for Held {
 pub struct Manager {
     /// What is kept.
     pub store: Store,
+    /// Itself, for what hears of a stream after the call that opened it.
+    pub(crate) me: std::sync::Weak<Manager>,
     /// The server.
     pub host: Arc<dyn Host>,
     pub(crate) cfg: Mutex<Cfg>,
@@ -196,7 +198,8 @@ pub fn may_lead_home(t: &TunerRec) -> bool {
 impl Manager {
     /// Makes a manager over what is kept and a server.
     pub fn new(store: Store, host: Arc<dyn Host>, allow_commands: bool) -> Arc<Self> {
-        Arc::new(Manager {
+        Arc::new_cyclic(|me| Manager {
+            me: me.clone(),
             store,
             host,
             cfg: Mutex::default(),

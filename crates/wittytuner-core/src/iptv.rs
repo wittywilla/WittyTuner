@@ -834,6 +834,18 @@ async fn read_up_to(first: Option<Bytes>, body: &mut (impl FStream<Item = reqwes
     out
 }
 
+/// Says whether a DASH stream may be opened. Its manifest names addresses of its own, and FFmpeg goes to them by
+/// itself: only the owner's own may.
+fn check_dash(manifest: &[u8], from_internet: bool, channel: &str) -> Result<()> {
+    if bytes_contain(manifest, b"ContentProtection") {
+        return Err(Error::Encrypted(EncryptedError { channel: channel.into(), why: "its DASH manifest uses DRM".into() }));
+    }
+    if from_internet {
+        return Err(Error::msg("a playlist from the internet can't use a DASH stream, as nothing can hold it to the internet"));
+    }
+    Ok(())
+}
+
 /// Reads the start of an address to see what it is.
 pub async fn open_http_stream(env: &Env, ch: &Channel, ua: &str, headers: &Headers) -> Result<Stream> {
     open_http_stream_with(env, ch, ua, headers, STREAM_PROBE_TIMEOUT).await
@@ -883,9 +895,7 @@ pub async fn open_http_stream_with(env: &Env, ch: &Channel, ua: &str, headers: &
     }
     if bytes_contain(&head, b"<MPD") {
         let rest = timeout_at(stall_end, read_up_to(pending.take(), &mut body, 2 << 20)).await.map_err(|_| stalled())?;
-        if bytes_contain(&[&head[..], &rest[..]].concat(), b"ContentProtection") {
-            return Err(Error::Encrypted(EncryptedError { channel: ch.name.clone(), why: "its DASH manifest uses DRM".into() }));
-        }
+        check_dash(&[&head[..], &rest[..]].concat(), env.refuse_here, &ch.name)?;
         return Ok(Stream { input: http_input(&ch.locator, ua, headers), verified: true, ..Stream::default() });
     }
     let bom_free = head.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&head);
@@ -1107,6 +1117,8 @@ pub async fn relay(env: &Env, input: &[&str]) -> Result<Stream> {
     args.extend(input.iter().map(|s| (*s).to_string()));
     args.extend(["-map", "0", "-c", "copy", "-f", "mpegts", "pipe:1"].map(String::from));
     let mut cmd = env.programs.command(ffmpeg, &args);
+    // FFmpeg takes a proxy from its environment, and the gate is on this machine.
+    cmd.env("no_proxy", "127.0.0.1");
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     let mut child = cmd.spawn()?;
     let stdout = child.stdout.take().ok_or_else(|| Error::msg("the process has no output"))?;

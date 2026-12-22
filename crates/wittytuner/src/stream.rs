@@ -24,7 +24,7 @@ use std::{
     time::Duration,
 };
 use witty::web::Body;
-use wittytuner_core::{Channel, Stream, error::is_encrypted, iptv::relay};
+use wittytuner_core::{Channel, Stream, error::is_encrypted, gate::transport};
 
 /// How long a stream the host never fetched is held.
 const UNTAKEN: Duration = Duration::from_secs(90);
@@ -192,7 +192,7 @@ impl Manager {
                 return Err(f);
             }
         };
-        let stream = self.to_transport(&t, stream).await.inspect_err(|f| {
+        let stream = self.to_transport(&t, c.id, stream).await.inspect_err(|f| {
             if start == 0 {
                 self.note_health(c.id, Some(f));
             }
@@ -205,17 +205,20 @@ impl Manager {
     }
 
     /// A stream FFmpeg would open itself is copied to MPEG-TS, so every stream given out is a raw one.
-    async fn to_transport(&self, t: &TunerRec, mut st: Stream) -> Result<Stream, Fail> {
+    /// One over HTTP comes through a gate, which stops it when it turns out to be protected as it plays.
+    async fn to_transport(&self, t: &TunerRec, channel: i64, st: Stream) -> Result<Stream, Fail> {
         if st.reader.is_some() || st.input.is_empty() {
             return Ok(st);
         }
         let cfg = self.learn().await;
         let env = self.env(&t.driver, &t.options, &cfg);
-        let input: Vec<&str> = st.input.iter().map(String::as_str).collect();
-        let mut r = relay(&env, &input).await.map_err(|e| Fail::of(&e))?;
-        r.verified = st.verified;
-        r.recheck = st.recheck.take();
-        Ok(r)
+        let me = self.me.clone();
+        let refused = move |why: &str| {
+            if let Some(m) = me.upgrade() {
+                m.note_stream(channel, why);
+            }
+        };
+        transport(&env, st, may_lead_home(t), refused).await.map_err(|e| Fail::of(&e))
     }
 
     /// Keeps what opening a channel showed. Being busy says nothing about a channel, and an encrypted one is

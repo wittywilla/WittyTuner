@@ -11,6 +11,8 @@ pub struct HlsAttr {
     pub key: String,
     /// Without its quotes.
     pub value: String,
+    /// It had quotes.
+    pub quoted: bool,
 }
 
 /// Reads `KEY=value,KEY="value, with commas"`. A value can hold words that look like another attribute,
@@ -25,13 +27,14 @@ pub fn parse_hls_attrs(mut s: &str) -> Vec<HlsAttr> {
         let i = s.find(['=', ',']).unwrap_or(s.len());
         let key = s[..i].trim().to_uppercase();
         if i == s.len() || s.as_bytes()[i] == b',' {
-            out.push(HlsAttr { key, value: String::new() });
+            out.push(HlsAttr { key, value: String::new(), quoted: false });
             s = &s[i..];
             continue;
         }
         let j = i + 1;
         let (value, rest);
-        if s.as_bytes().get(j) == Some(&b'"') {
+        let quoted = s.as_bytes().get(j) == Some(&b'"');
+        if quoted {
             match s[j + 1..].find('"') {
                 None => {
                     value = &s[j + 1..];
@@ -47,7 +50,7 @@ pub fn parse_hls_attrs(mut s: &str) -> Vec<HlsAttr> {
             value = &s[j..end];
             rest = &s[end..];
         }
-        out.push(HlsAttr { key, value: value.to_string() });
+        out.push(HlsAttr { key, value: value.to_string(), quoted });
         s = rest;
     }
     out
@@ -81,26 +84,21 @@ pub fn hls_key_protection(line: &str) -> String {
     }
 }
 
-/// Goes through a playlist line by line, however long a line is: a reader with a limit stops at the first
-/// one over it, and what comes after would go unread. `f` returns false to stop.
-fn lines(b: &[u8], mut f: impl FnMut(&str) -> bool) {
-    for line in b.split(|c| *c == b'\n') {
-        if !f(String::from_utf8_lossy(line).trim()) {
-            return;
-        }
-    }
+/// A playlist's lines, trimmed, however long each is: a reader with a limit stops at the first one over it,
+/// and what comes after would go unread. FFmpeg ends a line at a carriage return or a NUL as well, so what
+/// follows one is a line here too.
+pub fn playlist_lines(b: &[u8]) -> impl Iterator<Item = String> + '_ {
+    let b = b.strip_prefix(b"\xef\xbb\xbf").unwrap_or(b);
+    b.split(|c| matches!(c, b'\n' | b'\r' | 0)).map(|l| String::from_utf8_lossy(l).trim().to_owned())
 }
 
 /// Says why an HLS playlist cannot be played, or "".
 pub fn hls_protection(b: &[u8]) -> String {
-    let mut why = String::new();
-    lines(b, |l| {
-        if l.starts_with("#EXT-X-KEY:") || l.starts_with("#EXT-X-SESSION-KEY:") {
-            why = hls_key_protection(l);
-        }
-        why.is_empty()
-    });
-    why
+    playlist_lines(b)
+        .filter(|l| l.starts_with("#EXT-X-KEY:") || l.starts_with("#EXT-X-SESSION-KEY:"))
+        .map(|l| hls_key_protection(&l))
+        .find(|why| !why.is_empty())
+        .unwrap_or_default()
 }
 
 /// Finds a master playlist's streams, and what its audio and subtitle renditions point at: any of them
@@ -108,7 +106,7 @@ pub fn hls_protection(b: &[u8]) -> String {
 pub fn hls_variants(b: &[u8]) -> Vec<String> {
     let mut next = false;
     let mut out = Vec::new();
-    lines(b, |l| {
+    for l in playlist_lines(b) {
         if l.starts_with("#EXT-X-STREAM-INF") {
             next = true;
         } else if let Some(rest) = l.strip_prefix("#EXT-X-MEDIA:") {
@@ -118,11 +116,10 @@ pub fn hls_variants(b: &[u8]) -> Vec<String> {
                 }
             }
         } else if next && !l.is_empty() && !l.starts_with('#') {
-            out.push(l.to_string());
+            out.push(l);
             next = false;
         }
-        true
-    });
+    }
     out
 }
 

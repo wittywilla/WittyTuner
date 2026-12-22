@@ -3340,6 +3340,7 @@ dependencies = [
  "flate2",
  "futures-core",
  "futures-util",
+ "getrandom 0.4.4",
  "http-body-util",
  "hyper",
  "hyper-util",
