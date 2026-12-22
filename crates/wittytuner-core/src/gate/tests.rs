@@ -292,6 +292,20 @@ async fn a_scrambled_segment_is_refused_and_a_clear_one_passes_whole() {
     assert_eq!(*why.lock().unwrap(), None);
 }
 
+/// Scrambling that starts long after the first look ends the stream all the same.
+#[tokio::test]
+async fn a_stream_that_turns_scrambled_as_it_plays_is_stopped() {
+    let mut bytes = ts_packet(0x100, false).repeat(4000);
+    bytes.extend(ts_packet(0x100, true).repeat(4000));
+    let server = answers(200, bytes).await;
+    let (g, why) = gate(&format!("{}/live.ts", server.url()), &[], true).await;
+    let r = reqwest::get(entry(&g)).await.unwrap();
+    assert_eq!(r.status(), 200, "it starts clear");
+    assert!(r.bytes().await.is_err(), "it is cut short");
+    assert_eq!(why.lock().unwrap().as_deref(), Some(SCRAMBLED_REASON));
+    assert_eq!(get(&entry(&g)).await.0, 403, "and stays refused");
+}
+
 /// A playlist from the internet can't use the gate to reach this machine or the home network, by address, by
 /// name, or by a redirect.
 #[tokio::test]
@@ -337,6 +351,24 @@ async fn it_remembers_a_bounded_number() {
     assert!(names.named.len() <= MAX_NAMES && names.by_address.len() <= MAX_NAMES && names.order.len() <= MAX_NAMES);
     assert!(names.named.contains_key(&g.entry), "the entry was forgotten");
     assert_eq!(names.named[&names.by_address["http://upstream.invalid/live/variant.m3u8"]].1, Kind::Playlist);
+}
+
+/// Nor can a playlist of nothing but playlists, or one with addresses without end.
+#[tokio::test]
+async fn playlists_and_long_addresses_are_bounded_too() {
+    let (g, _) = gate("http://upstream.invalid/l.m3u8", &[], true).await;
+    let mut text = String::from("#EXTM3U\n");
+    for i in 0..MAX_NAMES * 2 {
+        text.push_str(&format!("#EXT-X-STREAM-INF:BANDWIDTH=1\nv{i}.m3u8\n"));
+    }
+    clear(&g, &text);
+    {
+        let names = g.shared.names();
+        assert!(names.named.len() <= MAX_NAMES && names.by_address.len() <= MAX_NAMES && names.order.len() <= MAX_NAMES);
+        assert!(names.named.contains_key(&g.entry), "the entry was forgotten");
+    }
+    let long = format!("#EXTM3U\n#EXTINF:1,\n{}.ts\n", "a".repeat(MAX_ADDRESS));
+    assert!(g.shared.rewrite(&base(), long.as_bytes()).is_err());
 }
 
 #[tokio::test]

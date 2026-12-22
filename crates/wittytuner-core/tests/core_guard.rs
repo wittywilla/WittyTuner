@@ -69,7 +69,7 @@ fn drivers_describe_themselves() {
     assert_eq!(secret_fields("backend").len(), 1, "the backend's password is a secret");
     assert_eq!(secret_fields("xtream"), vec!["password".to_string()], "the provider's password is a secret");
     assert!(new_source("nope", Config::default(), Env::default()).is_err(), "unknown driver");
-    assert!(new_source("bda", Config::default(), Env::default()).is_err(), "a planned driver cannot be used");
+    assert_eq!(new_source("bda", Config::default(), Env::default()).is_ok(), cfg!(windows), "a driver for Windows");
     assert!(matches!(new_source("nope", Config::default(), Env::default()), Err(Error::Msg(_))));
 }
 

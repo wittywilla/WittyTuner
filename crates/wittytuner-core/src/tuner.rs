@@ -439,6 +439,7 @@ pub fn platform_names(goos: &[String]) -> Vec<String> {
 fn registry() -> Vec<Driver> {
     let mut v = Vec::new();
     v.extend(crate::backend::drivers());
+    v.extend(crate::bda::drivers());
     v.extend(crate::capture::drivers());
     v.extend(crate::command::drivers());
     v.extend(crate::demo::drivers());
@@ -548,6 +549,11 @@ impl Source for Checked {
     }
 }
 
+/// Whether scanning with a driver does more than list what it knows.
+pub fn scans(driver: &str) -> bool {
+    registry().iter().any(|d| d.id == driver && d.scans)
+}
+
 /// Settings a driver treats as passwords, never sent back to a browser.
 pub fn secret_fields(driver: &str) -> Vec<String> {
     registry().into_iter().filter(|d| d.id == driver).flat_map(|d| d.fields).filter(|f| f.kind == "password").map(|f| f.key).collect()
@@ -579,6 +585,7 @@ pub async fn discover(env: &Env) -> Vec<Found> {
             |e| Box::pin(crate::network::discover(e)),
             |e| Box::pin(crate::satip::discover(e)),
             |e| Box::pin(crate::dvb::discover(e)),
+            |e| Box::pin(crate::bda::discover(e)),
             |e| Box::pin(crate::v4l2::discover(e)),
             |e| Box::pin(crate::capture::discover(e)),
         ],
@@ -595,7 +602,9 @@ pub async fn discover_network(env: &Env) -> Vec<Found> {
 pub async fn discover_here(env: &Env) -> Vec<Found> {
     discover_with(
         env,
-        vec![|e| Box::pin(crate::dvb::discover(e)), |e| Box::pin(crate::v4l2::discover(e)), |e| Box::pin(crate::capture::discover(e))],
+        vec![|e| Box::pin(crate::dvb::discover(e)), |e| Box::pin(crate::bda::discover(e)), |e| Box::pin(crate::v4l2::discover(e)), |e| {
+            Box::pin(crate::capture::discover(e))
+        }],
     )
     .await
 }
@@ -822,7 +831,7 @@ mod tests {
         let cmd = list.iter().find(|d| d.id == "command").unwrap();
         assert!(!cmd.available && cmd.note.contains("WMS_TUNER_COMMANDS=1"));
         assert!(new_source("nope", Config::default(), Env::default()).is_err());
-        assert!(new_source("bda", Config::default(), Env::default()).is_err());
+        assert!(new_source("bda", Config::default(), Env::default()).is_ok() == cfg!(windows));
         assert_eq!(platform_names(&["darwin".into(), "windows".into()]).join(" or "), "macOS or Windows");
     }
 

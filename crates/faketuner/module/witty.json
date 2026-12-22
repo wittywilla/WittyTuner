@@ -1,0 +1,38 @@
+{
+  "$schema": "https://schemas.wittymediaserver.com/module/7/manifest.json",
+  "id": "faketuner",
+  "name": "Fake tuner",
+  "version": "0.10.0-alpha",
+  "publisher": "wittywilla",
+  "license": "AGPL-3.0-or-later",
+  "status": "experimental",
+  "statusNote": "Only for tests. It is never released.",
+  "api": "7",
+  "server": ">=0.10.0-alpha",
+  "summary": "Made-up TV channels for tests: clear, scrambled, busy, encrypted and broken ones.",
+  "categories": ["tv"],
+  "permissions": [
+    {
+      "capability": "features.provide",
+      "features": ["tv.tuner"],
+      "why": "Gives the tests channels to open."
+    }
+  ],
+  "processes": {
+    "main": { "run": "on-demand", "idleStop": "2m", "limits": { "memory": "64MB", "cpu": 0.5 } }
+  },
+  "build": {
+    "main": { "kind": "rust", "main": "faketuner" }
+  },
+  "routes": "api.json",
+  "settings": "settings.json",
+  "provides": [
+    {
+      "name": "tv.tuner",
+      "version": "1.0.0",
+      "contract": "features/tv.tuner.json",
+      "process": "main",
+      "label": "Fake tuner"
+    }
+  ]
+}

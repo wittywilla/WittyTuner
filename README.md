@@ -38,7 +38,7 @@ A driver lists channels and opens one, as raw MPEG-TS or as options for FFmpeg.
 | `dshow` | Capture cards through DirectShow | Windows | Listing tested, not with a card |
 | `avfoundation` | Capture devices | macOS | Parser tests only |
 | `command` | Your own program writing MPEG-TS. Off unless the server is started with `WMS_TUNER_COMMANDS=1` | All | Automated tests with a test program |
-| `bda` | Digital tuners through BDA | Windows | **Not built.** Listed so the gap is visible |
+| `bda` | Digital tuners (DVB-T/T2/C/S/S2, ATSC, cable) through BDA | Windows | Untested: no real card has been tried |
 
 It also reads guide data from broadcasts (DVB EIT and ATSC PSIP) and from XMLTV files, and matches channels to the guide by id, name, call sign and number with a confidence score (package `match`); the rest are listed for review in Settings.
 

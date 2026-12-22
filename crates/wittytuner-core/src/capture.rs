@@ -55,25 +55,7 @@ pub fn drivers() -> Vec<Driver> {
             },
         )
         .on(&["darwin"]),
-        planned_bda(),
     ]
-}
-
-/// The Windows digital tuner driver is planned, not built: it is listed so people can see it is known about.
-fn planned_bda() -> Driver {
-    Driver {
-        id: "bda".into(),
-        name: "Windows digital tuner (BDA)".into(),
-        description: "Digital TV cards on Windows through their own driver interface.".into(),
-        status: "planned".into(),
-        platforms: vec!["windows".into()],
-        fields: Vec::new(),
-        scans: false,
-        planned: true,
-        available: false,
-        note: "Not built yet: it needs a COM filter graph. Until then, run such a card through an external backend.".into(),
-        build: None,
-    }
 }
 
 /// Refuses what FFmpeg would read as something other than a device: an option, a chained input, or a

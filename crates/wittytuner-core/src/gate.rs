@@ -39,7 +39,7 @@ use crate::{
     helperenv::{check_reach, client},
     hls::{hls_key_protection, parse_hls_attrs, playlist_lines},
     iptv::relay,
-    mpegts::{PACKET_SIZE, parse_packet},
+    mpegts::{self, Guard, PACKET_SIZE, parse_packet},
     noaddress::reqwest_text,
     tuner::{ByteStream, Env, Stream},
 };
@@ -49,6 +49,8 @@ const MAX_PLAYLIST: usize = 2 << 20;
 /// How many addresses of one stream are remembered: minutes of a live stream, and a playlist can't grow
 /// memory past it.
 const MAX_NAMES: usize = 4096;
+/// The longest address remembered. With `MAX_NAMES` it bounds what one stream can hold.
+const MAX_ADDRESS: usize = 8 << 10;
 /// How much of an answer is looked at before any of it is passed on.
 const SNIFF: usize = 32 << 10;
 /// How long a server may take to answer.
@@ -100,9 +102,10 @@ impl Names {
         self.named.insert(n.clone(), (address.clone(), kind));
         self.by_address.insert(address, n.clone());
         self.order.push_back(n.clone());
-        // The oldest go first, and only segments: a live stream's old segments are never asked for again.
+        // The oldest go first, and segments before playlists: a live stream's old segments are never asked for
+        // again. The first name is the channel's own, and stays.
         if self.order.len() > MAX_NAMES
-            && let Some(i) = self.order.iter().position(|n| self.named.get(n).is_some_and(|a| a.1 == Kind::Segment))
+            && let Some(i) = self.order.iter().position(|n| self.named.get(n).is_some_and(|a| a.1 == Kind::Segment)).or(Some(1))
             && let Some(old) = self.order.remove(i)
             && let Some((address, _)) = self.named.remove(&old)
         {
@@ -340,7 +343,7 @@ impl Shared {
         }
     }
 
-    async fn answer(&self, r: Request<Incoming>) -> Response<Body> {
+    async fn answer(self: &Arc<Self>, r: Request<Incoming>) -> Response<Body> {
         let Some(name) = r.uri().path().strip_prefix(&self.path).filter(|_| matches!(*r.method(), Method::GET | Method::HEAD)) else {
             return only(StatusCode::NOT_FOUND);
         };
@@ -392,7 +395,7 @@ impl Shared {
     }
 
     /// Asks the stream's server, then hands on what it may.
-    async fn pass(&self, address: &str, kind: Kind, range: Option<String>, head_only: bool) -> Result<Response<Body>> {
+    async fn pass(self: &Arc<Self>, address: &str, kind: Kind, range: Option<String>, head_only: bool) -> Result<Response<Body>> {
         let res = self.ask(address, range.as_deref()).await?;
         let (status, headers, base) = (res.status(), res.headers().clone(), res.url().clone());
         let mut body = Box::pin(res.bytes_stream());
@@ -436,9 +439,20 @@ impl Shared {
         let mut r = if head_only {
             only(status)
         } else {
-            let first = futures_util::stream::iter([Ok(Frame::data(head.freeze()))]);
-            let rest = body.map(|b| b.map(Frame::data).map_err(|e| std::io::Error::other(reqwest_text(&e))));
-            let mut r = Response::new(StreamBody::new(first.chain(rest)).boxed_unsync());
+            let packets = head.first() == Some(&0x47) && head.get(PACKET_SIZE).is_none_or(|b| *b == 0x47);
+            let first = futures_util::stream::iter([Ok(head.freeze())]);
+            let rest = body.map(|b| b.map_err(|e| std::io::Error::other(reqwest_text(&e))));
+            let mut all: ByteStream = Box::pin(first.chain(rest));
+            if packets {
+                // One that starts clear can turn scrambled at any time.
+                let me = self.clone();
+                all = Box::pin(Guard::new(all).0.inspect(move |b| {
+                    if b.as_ref().is_err_and(mpegts::is_scrambled) {
+                        me.stop(SCRAMBLED_REASON);
+                    }
+                }));
+            }
+            let mut r = Response::new(StreamBody::new(all.map(|b| b.map(Frame::data))).boxed_unsync());
             *r.status_mut() = status;
             r
         };
@@ -569,6 +583,9 @@ fn resolve(base: &Url, r: &str) -> Result<String> {
         return Err(Error::msg("it names something that isn't a web address"));
     }
     u.set_fragment(None);
+    if u.as_str().len() > MAX_ADDRESS {
+        return Err(Error::msg("it names an address that is too long"));
+    }
     Ok(u.into())
 }
 

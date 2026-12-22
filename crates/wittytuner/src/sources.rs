@@ -406,8 +406,7 @@ impl Manager {
     }
 
     pub(crate) fn source_scans(&self, id: i64) -> bool {
-        self.tuner_rec(id)
-            .is_ok_and(|t| matches!(t.driver.as_str(), "dvb" | "hdhomerun" | "satip" | "network" | "v4l2" | "bda" | "capture"))
+        self.tuner_rec(id).is_ok_and(|t| wittytuner_core::scans(&t.driver))
     }
 
     fn channel_list(&self, id: i64, q: &str, f: &Filter) -> Vec<Row> {

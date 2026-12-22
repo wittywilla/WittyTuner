@@ -3,7 +3,89 @@
 
 //! Ports of TestBandPlans, TestLocatorRoundTrip and TestChannelsConf (tuner_test.go).
 
+use std::collections::HashMap;
+use std::sync::Mutex;
+
 use super::*;
+use crate::mpegts::testutil::{chunked, sec_packet, section};
+
+/// A card that hears what it is told to, and keeps what it was asked.
+#[derive(Default)]
+struct Card {
+    /// The multiplexes by frequency and polarisation.
+    air: HashMap<(i64, &'static str), Vec<u8>>,
+    /// The modulation it finds.
+    modulation: &'static str,
+    /// The frequency at which it says it is in use.
+    busy: i64,
+    asked: Mutex<Vec<i64>>,
+}
+
+#[async_trait]
+impl Frontend for Card {
+    async fn open_tuned(&self, t: &Tuning, _wait: Duration) -> std::result::Result<(ByteStream, Tuning), TuneError> {
+        self.asked.lock().unwrap().push(t.frequency);
+        if t.frequency == self.busy {
+            return Err(Error::Busy.into());
+        }
+        match self.air.iter().find(|((f, p), _)| *f == t.frequency && *p == t.pol) {
+            Some((_, b)) => Ok((chunked(b.clone(), 1000), Tuning { modulation: self.modulation.into(), ..t.clone() })),
+            None => Err(TuneError::NoLock("signal quality 12%".into())),
+        }
+    }
+}
+
+/// A multiplex of one clear TV programme and one with a conditional access descriptor.
+fn mux(clear: u8, locked: u8) -> Vec<u8> {
+    let mut b = sec_packet(0, &section(0, 1, &[0, clear, 0xe1, 0x00, 0, locked, 0xe2, 0x00]));
+    b.extend(sec_packet(0x100, &section(2, clear.into(), &[0xe1, 0x01, 0xf0, 0, 0x1b, 0xe1, 0x01, 0xf0, 0])));
+    b.extend(sec_packet(0x200, &section(2, locked.into(), &[0xe2, 0x01, 0xf0, 6, 0x09, 4, 1, 0, 0xe3, 0, 0x02, 0xe2, 0x01, 0xf0, 0])));
+    b
+}
+
+fn at(system: &str, frequency: i64, pol: &str) -> Tuning {
+    Tuning { system: system.into(), frequency, pol: pol.into(), symbol_rate: 27_500_000, ..Default::default() }
+}
+
+#[tokio::test]
+async fn a_scan_passes_over_silence_and_keeps_the_tuning_that_worked() {
+    let card = Card { air: HashMap::from([((482_000_000, ""), mux(3, 4))]), modulation: "qam64", ..Default::default() };
+    let plan = [at("dvbc", 474_000_000, ""), at("dvbc", 482_000_000, ""), at("dvbc", 490_000_000, "")];
+    let told = Mutex::new(Vec::new());
+    let found = scan_plan(&card, &plan, &|p: Progress| told.lock().unwrap().push((p.percent, p.found, p.message))).await.unwrap();
+    assert_eq!(*card.asked.lock().unwrap(), [474_000_000, 482_000_000, 490_000_000]);
+    assert_eq!(found.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["482000000-3", "482000000-4"]);
+    assert!(found[0].encrypted.is_empty() && !found[1].encrypted.is_empty(), "{found:?}");
+    let (t, program) = parse_locator(&found[0].locator).unwrap();
+    assert!(t.modulation == "qam64" && t.frequency == 482_000_000 && program == 3, "{t:?}");
+    let told = told.into_inner().unwrap();
+    assert_eq!(told[0], (0, 0, "474.0 MHz".into()));
+    assert_eq!(told.last().unwrap(), &(100, 2, String::new()));
+}
+
+#[tokio::test]
+async fn one_satellite_frequency_can_carry_two_multiplexes() {
+    let card = Card { air: HashMap::from([((11_362_000, "h"), mux(3, 4)), ((11_362_000, "v"), mux(3, 4))]), ..Default::default() };
+    let plan = [at("dvbs", 11_362_000, "h"), at("dvbs", 11_362_000, "v")];
+    let found = scan_plan(&card, &plan, &|_| {}).await.unwrap();
+    let ids: std::collections::HashSet<_> = found.iter().map(|c| &c.id).collect();
+    assert!(found.len() == 4 && ids.len() == 4, "{ids:?}");
+}
+
+#[tokio::test]
+async fn a_card_in_use_ends_the_scan() {
+    let card = Card { busy: 482_000_000, ..Default::default() };
+    let plan = [at("dvbt", 474_000_000, ""), at("dvbt", 482_000_000, ""), at("dvbt", 490_000_000, "")];
+    assert!(matches!(scan_plan(&card, &plan, &|_| {}).await, Err(Error::Busy)));
+    assert_eq!(card.asked.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_kept_channel_without_a_signal_says_what_was_measured() {
+    let ch = Channel { locator: at("dvbs", 11_362_000, "h").locator(3), ..Default::default() };
+    let e = open_program(&Card::default(), &ch).await.err().unwrap().to_string();
+    assert_eq!(e, "no signal on 11362.0 MHz: the tuner found no signal (signal quality 12%)");
+}
 
 #[test]
 fn band_plans() {
