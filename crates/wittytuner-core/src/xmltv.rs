@@ -94,12 +94,39 @@ pub fn parse_limited<R: Read>(
     }
 }
 
+/// Counts the lines read, so an error can say where it is.
+struct Lines<R> {
+    inner: R,
+    line: u64,
+}
+
+impl<R: BufRead> std::io::Read for Lines<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.fill_buf()?.len().min(buf.len());
+        buf[..n].copy_from_slice(&self.inner.fill_buf()?[..n]);
+        self.consume(n);
+        Ok(n)
+    }
+}
+
+impl<R: BufRead> BufRead for Lines<R> {
+    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+        self.inner.fill_buf()
+    }
+    fn consume(&mut self, amt: usize) {
+        if let Ok(b) = self.inner.fill_buf() {
+            self.line += b[..amt.min(b.len())].iter().filter(|c| **c == b'\n').count() as u64;
+        }
+        self.inner.consume(amt);
+    }
+}
+
 fn syntax(e: impl std::fmt::Display) -> Error {
     Error::msg(format!("XML syntax error: {e}"))
 }
 
 fn run<R: BufRead>(src: R, on_channel: &mut dyn FnMut(Channel) -> bool, on_programme: &mut dyn FnMut(Programme) -> bool) -> Result<()> {
-    let mut rd = Reader::from_reader(src);
+    let mut rd = Reader::from_reader(Lines { inner: src, line: 1 });
     let cfg = rd.config_mut();
     // The decoder is not strict: a stray end tag or a bare ampersand is not the end of a guide.
     cfg.check_end_names = false;
@@ -108,7 +135,10 @@ fn run<R: BufRead>(src: R, on_channel: &mut dyn FnMut(Channel) -> bool, on_progr
     let mut buf = Vec::new();
     loop {
         buf.clear();
-        let ev = rd.read_event_into(&mut buf).map_err(syntax)?;
+        let ev = match rd.read_event_into(&mut buf) {
+            Ok(ev) => ev,
+            Err(e) => return Err(syntax(format!("line {}: {e}", rd.get_ref().line))),
+        };
         let (start, empty) = match &ev {
             Event::Eof => return Ok(()),
             Event::Start(s) => (s, false),
@@ -141,72 +171,90 @@ fn local(s: &BytesStart<'_>) -> String {
 }
 
 fn node_of(s: &BytesStart<'_>) -> Node {
-    let attrs = s.attributes().flatten().map(|a| (a.key.local_name().as_ref().to_string(), unescape(&a.value))).collect();
+    let attrs = s.html_attributes().flatten().map(|a| (a.key.local_name().as_ref().to_string(), unescape(&a.value))).collect();
     Node { name: local(s), attrs, ..Default::default() }
 }
 
 /// How deep a channel or programme matters: programme > rating > value.
 const KEEP_DEPTH: usize = 3;
+/// How deeply a guide may nest before it is given up on.
+const MAX_DEPTH: usize = 64;
 
-fn read_node<R: BufRead>(rd: &mut Reader<R>, first: &BytesStart<'_>, empty: bool) -> Result<Node> {
+fn read_node<R: BufRead>(rd: &mut Reader<Lines<R>>, first: &BytesStart<'_>, empty: bool) -> Result<Node> {
     let root = node_of(first);
     if empty {
         return Ok(root);
     }
+    // Every open element's name, and a node for each of the first `KEEP_DEPTH`. An end tag closes back to
+    // the element it names, so a tag left open doesn't swallow the programmes after it.
+    let mut open = vec![root.name.clone()];
     let mut stack = vec![root];
-    let mut skip = 0usize; // elements below what is kept
     let mut buf = Vec::new();
     loop {
         buf.clear();
-        match rd.read_event_into(&mut buf).map_err(syntax)? {
+        let kept = open.len() <= KEEP_DEPTH;
+        let ev = match rd.read_event_into(&mut buf) {
+            Ok(ev) => ev,
+            Err(e) => return Err(syntax(format!("line {}: {e}", rd.get_ref().line))),
+        };
+        match ev {
             Event::Start(s) => {
-                if stack.len() >= KEEP_DEPTH {
-                    skip += 1;
-                } else {
+                if open.len() >= MAX_DEPTH {
+                    return Err(syntax("elements nested too deeply"));
+                }
+                if open.len() < KEEP_DEPTH {
                     stack.push(node_of(&s));
                 }
+                open.push(local(&s));
             }
-            Event::Empty(s) if stack.len() < KEEP_DEPTH => {
+            Event::Empty(s) if open.len() < KEEP_DEPTH => {
                 let n = node_of(&s);
                 if let Some(p) = stack.last_mut() {
                     p.kids.push(n);
                 }
             }
-            Event::End(_) => {
-                if skip > 0 {
-                    skip -= 1;
-                } else if let Some(n) = stack.pop() {
+            Event::End(e) => {
+                let name = e.local_name().as_ref().to_string();
+                // An end tag naming nothing that is open is left alone.
+                let Some(at) = open.iter().rposition(|n| *n == name) else { continue };
+                open.truncate(at);
+                while stack.len() > at {
+                    let Some(n) = stack.pop() else { break };
                     match stack.last_mut() {
                         Some(p) => p.kids.push(n),
                         None => return Ok(n),
                     }
                 }
             }
-            Event::Text(t) if skip == 0 => {
+            Event::Text(t) if kept => {
                 if let Some(n) = stack.last_mut() {
                     n.text.push_str(&t);
                 }
             }
-            Event::CData(t) if skip == 0 => {
+            Event::CData(t) if kept => {
                 if let Some(n) = stack.last_mut() {
                     n.text.push_str(&t);
                 }
             }
-            Event::GeneralRef(r) if skip == 0 => {
-                let name: &str = &r;
+            Event::GeneralRef(r) if kept => {
                 if let Some(n) = stack.last_mut() {
-                    match entity(name) {
-                        Some(c) => n.text.push(c),
-                        None => {
-                            n.text.push('&');
-                            n.text.push_str(name);
-                            n.text.push(';');
-                        }
-                    }
+                    push_entity(&mut n.text, &r);
                 }
             }
-            Event::Eof => return Err(syntax("unexpected EOF")),
+            Event::Eof => return Err(syntax(format!("line {}: unexpected EOF", rd.get_ref().line))),
             _ => {}
+        }
+    }
+}
+
+/// A named or numbered character, or the reference as written when it names none.
+pub(crate) fn push_entity(text: &mut String, name: &str) {
+    match entity(name) {
+        Some(c) => text.push(c),
+        None => {
+            text.push('&');
+            text.push_str(name);
+            text.push(';');
         }
     }
 }
@@ -589,5 +637,39 @@ mod tests {
         for s in ["20261123180000 +0100", "20261123180000", "2026112318", "", "99999999999999 -9999"] {
             let _ = parse_time(s);
         }
+    }
+}
+
+#[cfg(test)]
+mod repair_tests {
+    use super::*;
+
+    #[test]
+    fn a_tag_left_open_does_not_swallow_the_next_programme() {
+        let xml = "<tv><programme channel=a start=\"20260101000000\"><title>One</title><desc>x</programme>\n\
+                   <programme channel=\"a\" start=\"20260101010000\"></stray><title>Two &amp; more</title></programme></tv>";
+        let mut titles = Vec::new();
+        run(xml.as_bytes(), &mut |_| true, &mut |p| {
+            titles.push(p.title);
+            true
+        })
+        .unwrap();
+        assert_eq!(titles, ["One", "Two & more"]);
+    }
+}
+
+#[cfg(test)]
+mod refusal_tests {
+    #[test]
+    fn a_guide_nested_without_end_is_refused() {
+        let xml = format!("<tv><programme>{}", "<a>".repeat(200));
+        assert!(super::run(xml.as_bytes(), &mut |_| true, &mut |_| true).is_err());
+    }
+
+    #[test]
+    fn listening_on_a_port_needs_a_real_port() {
+        assert!(crate::iptv::check_stream_url("udp://@:1234", false).is_ok());
+        assert!(crate::iptv::check_stream_url("udp://@:0", false).is_err());
+        assert!(crate::iptv::check_stream_url("rtp://@:x", false).is_err());
     }
 }

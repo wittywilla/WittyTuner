@@ -661,8 +661,7 @@ pub const MAX_FOUND_EACH: usize = 64;
 /// Runs finders together and gathers what they found, in the order given. What answers on the network
 /// isn't to be trusted to parse cleanly: a finder that panics is logged and found nothing.
 pub async fn discover_with(env: &Env, finders: Vec<Finder>) -> Vec<Found> {
-    let tasks: Vec<_> =
-        finders.into_iter().map(|f| tokio::spawn(tokio::time::timeout(FINDER_TIME, f(env.clone())))).collect();
+    let tasks: Vec<_> = finders.into_iter().map(|f| tokio::spawn(tokio::time::timeout(FINDER_TIME, f(env.clone())))).collect();
     let mut out = Vec::new();
     for t in tasks {
         match t.await {

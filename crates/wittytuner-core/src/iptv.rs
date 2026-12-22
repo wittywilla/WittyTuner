@@ -142,6 +142,13 @@ pub fn check_stream_url(raw: &str, local: bool) -> Result<()> {
     if raw.bytes().any(|b| b < 0x20 || b == 0x7f) {
         return Err(not_an_address());
     }
+    // `udp://@:1234` is the usual way of writing "listen on this port", and has no host to check.
+    for listen in ["udp://@:", "rtp://@:"] {
+        if let Some(rest) = raw.strip_prefix(listen) {
+            let port = rest.split(['?', '/']).next().unwrap_or("");
+            return if port.parse::<u16>().is_ok_and(|p| p > 0) { Ok(()) } else { Err(not_an_address()) };
+        }
+    }
     let u = Url::parse(raw).map_err(|_| not_an_address())?;
     if u.host_str().is_none_or(str::is_empty) {
         return Err(not_an_address());
@@ -559,7 +566,9 @@ impl Iptv {
             }
             let mut stream = res.bytes_stream();
             let mut body = Vec::new();
-            while let Some(Ok(c)) = stream.next().await {
+            // A list cut short is an error: half a list would hide the other half's channels.
+            while let Some(c) = stream.next().await {
+                let c = c.map_err(|e| Error::msg(format!("the playlist could not be fetched: {}", reqwest_text(&e))))?;
                 let room = (MAX_PLAYLIST as usize).saturating_sub(body.len());
                 body.extend_from_slice(&c[..c.len().min(room)]);
                 if c.len() >= room {
@@ -568,7 +577,9 @@ impl Iptv {
             }
             body
         } else {
-            let mut f = tokio::fs::File::open(&self.playlist).await?;
+            let mut f = tokio::fs::File::open(&self.playlist)
+                .await
+                .map_err(|e| Error::msg(format!("that playlist file could not be opened: {}", e.kind())))?;
             let mut body = Vec::new();
             (&mut f).take(MAX_PLAYLIST).read_to_end(&mut body).await?;
             body
@@ -576,7 +587,7 @@ impl Iptv {
         // Reading a big playlist is work that must not hold the others up.
         tokio::task::spawn_blocking(move || {
             if body.starts_with(&[0x1f, 0x8b]) {
-                parse_m3u(flate2::read::GzDecoder::new(body.as_slice()).take(MAX_PLAYLIST))
+                parse_m3u(flate2::read::MultiGzDecoder::new(body.as_slice()).take(MAX_PLAYLIST))
             } else {
                 parse_m3u(body.as_slice())
             }
