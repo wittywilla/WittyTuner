@@ -125,7 +125,7 @@ fn schema_of(c: &Value, call: &str, which: &str) -> Value {
 
 fn valid(c: &Value, call: &str, which: &str, v: &Value) {
     let validator = jsonschema::validator_for(&schema_of(c, call, which)).unwrap();
-    let errs: Vec<String> = validator.iter_errors(v).map(|e| format!("{} at {}", e, e.instance_path)).collect();
+    let errs: Vec<String> = validator.iter_errors(v).map(|e| format!("{} at {}", e, e.instance_path())).collect();
     assert!(errs.is_empty(), "{call} {which}: {errs:?}\n{v}");
 }
 

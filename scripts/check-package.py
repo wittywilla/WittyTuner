@@ -5,11 +5,14 @@
 
     check-package.py <package.wmod> <llvm-objdump>
 
-The package holds no decryption library (nothing named like dvdcss, aacs, bdplus or keydb), and every
+Everything its witty.json names is inside (every view with its index.html, the screens, the icon, the
+options and contract files, the program of each process for its system, the notices). The package holds
+no decryption library (nothing named like dvdcss, aacs, bdplus or keydb), and every
 program and library in it loads only what the system has or what is in the package, so nobody has to
 install a library. The files are read, never run, so any system can check any platform's package.
 """
 
+import json
 import os
 import posixpath
 import re
@@ -87,12 +90,79 @@ def platform_of(name):
     return parts[1] if len(parts) > 2 and parts[0] in ("bin", "bundled") else ""
 
 
+def pattern(p):
+    """A pattern of witty.json (`*` within a folder, `**` through folders) as a regular expression."""
+    out = ""
+    for part in re.split(r"(\*\*/|\*\*|\*)", p):
+        out += {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*"}.get(part, re.escape(part))
+    return re.compile(out)
+
+
+def absent(manifest, names):
+    """What witty.json names, or every package needs, that is not among the package's files."""
+    wrong = []
+    have = set(names)
+    folders = {"/".join(n.split("/")[:i]) for n in names for i in range(1, n.count("/") + 1)}
+
+    def need(path, what):
+        if path and path.rstrip("/") not in have:
+            wrong.append(f"{path} ({what}) is not in the package")
+
+    for name in ("witty.json", "LICENSE", "THIRD-PARTY-NOTICES.txt", "CREDITS.md", "credits.json"):
+        need(name, "every package has it")
+    for key in ("description", "icon", "routes", "settings", "native"):
+        need(manifest.get(key), key)
+    for path in manifest.get("screenshots", []):
+        need(path, "screenshots")
+    for name, view in manifest.get("views", {}).items():
+        need(f"{view['root'].rstrip('/')}/index.html", f"the view {name}")
+    for offered in manifest.get("provides", []):
+        need(offered.get("contract"), f"provides {offered.get('name')}")
+    for event in manifest.get("events", {}).get("emit", []):
+        need(event.get("schema"), f"the event {event.get('name')}")
+    extends = manifest.get("extends", {})
+    diagnose = extends.get("diagnose", [])
+    for d in diagnose if isinstance(diagnose, list) else [diagnose]:
+        need(d.get("options"), "extends.diagnose.options")
+    for key in ("effects", "library", "transitions", "palettes", "guard"):
+        path = extends.get("visualizer", {}).get(key)
+        if path and path.rstrip("/") not in folders:
+            need(path, f"extends.visualizer.{key}")
+    if manifest.get("locales") and manifest["locales"].rstrip("/") not in folders:
+        wrong.append(f"{manifest['locales']} (locales) is not in the package")
+    for p in manifest.get("ui", {}).get("documents", []):
+        if not any(pattern(p).fullmatch(n) for n in names):
+            wrong.append(f"{p} (ui.documents) is not in the package")
+    # The platforms the package is for, and what each needs: the programs and the bundled files.
+    platforms = {platform_of(n) for n in names} - {""}
+    processes = manifest.get("processes", {})
+    if processes and not platforms:
+        wrong.append("the package holds no program")
+    for platform in sorted(platforms):
+        exe = ".exe" if platform.startswith("windows-") else ""
+        for name, process in processes.items():
+            folder = "bundled" if process.get("helper") else "bin"
+            need(f"{folder}/{platform}/{process.get('entry') or name}{exe}", f"the program of {name}")
+    for part in manifest.get("bundled", []):
+        for key in ("text", "offer"):
+            need(part.get(key), f"bundled {part.get('name')}")
+        for platform, files in part.get("files", {}).items():
+            for f in files if platform in platforms else []:
+                if f.rstrip("/") not in (folders if f.endswith("/") else have):
+                    wrong.append(f"{f} (bundled {part.get('name')}) is not in the package")
+    return wrong
+
+
 def main():
     package, objdump = sys.argv[1:3]
     wrong = []
     with zipfile.ZipFile(package) as z, tempfile.TemporaryDirectory() as work:
         names = [n for n in z.namelist() if not n.endswith("/")]
         wrong += [f"{n}: a decryption library may never be in a package" for n in names if REFUSED.search(n)]
+        if "witty.json" in names:
+            wrong += absent(json.loads(z.read("witty.json")), names)
+        else:
+            wrong.append("witty.json is not in the package")
         inside = {}
         for n in names:
             inside.setdefault(platform_of(n), set()).add(posixpath.basename(n).lower())
@@ -111,7 +181,7 @@ def main():
                     wrong.append(f"{n} needs {lib}, which is not in the package")
     if wrong:
         sys.exit(f"{os.path.basename(package)}:\n  " + "\n  ".join(wrong))
-    print(f"{os.path.basename(package)}: {len(names)} files, {programs} programs and libraries; nothing to install")
+    print(f"{os.path.basename(package)}: {len(names)} files, {programs} programs and libraries; all there, nothing to install")
 
 
 if __name__ == "__main__":
