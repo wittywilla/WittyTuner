@@ -33,7 +33,7 @@ jobs:
   withdraw:
     permissions:
       contents: write
-    uses: wittywilla/WittyMediaSDK/.github/workflows/module-withdraw.yml@757b9e3b4da5c2e74aa0521a0e726f5793bb5886
+    uses: wittywilla/WittyMediaSDK/.github/workflows/module-withdraw.yml@e48d1cde868efb1f58cd8716af1c4ef21b1561c6
     with:
       action: ${{ inputs.action }}
       version: ${{ inputs.version }}
