@@ -35,6 +35,7 @@ use windows::Win32::System::Variant::VARIANT;
 use windows::core::{BOOL, BSTR, GUID, HRESULT, IUnknown, IUnknown_Vtbl, Interface, PCWSTR, implement, interface, w};
 
 use super::{khz, us_channel};
+use crate::dish::{self, Feed, Gear, Step};
 use crate::dvb::{TuneError, Tuning};
 use crate::error::Error;
 use crate::tuner::{ByteStream, Found};
@@ -43,6 +44,8 @@ use crate::tuner::{ByteStream, Found};
 const MAX_WAITING: usize = 16 << 20;
 /// How long building a graph may take before the card's driver is taken to be stuck.
 const BUILD_TIME: Duration = Duration::from_secs(20);
+/// The longest a dish motor and the messages to the dish take.
+const DISH_TIME: Duration = Duration::from_secs(160);
 /// How long to wait for the card's last graph to be taken down.
 const TURN: Duration = Duration::from_secs(5);
 
@@ -56,6 +59,8 @@ pub(super) struct Ask {
     pub tries: Vec<Tuning>,
     /// How long each may take to show a signal.
     pub wait: Duration,
+    /// What the dish needs first, for a satellite tuning.
+    pub feed: Option<Feed>,
 }
 
 type Tuned<T> = Result<T, TuneError>;
@@ -154,7 +159,9 @@ fn turn_of(device: &str) -> Arc<tokio::sync::Mutex<()>> {
 /// Tunes a card and hands its multiplex over. Dropping the stream, or this future, takes the graph down.
 pub(super) async fn open_tuned(ask: Ask) -> Tuned<(ByteStream, Tuning)> {
     let turn = tokio::time::timeout(TURN, turn_of(&ask.device).lock_owned()).await.map_err(|_| Error::Busy)?;
-    let limit = BUILD_TIME + ask.wait * u32::try_from(ask.tries.len()).unwrap_or(1);
+    let limit = BUILD_TIME
+        + ask.wait * u32::try_from(ask.tries.len()).unwrap_or(1)
+        + if ask.feed.as_ref().is_some_and(|f| f.aim.is_some()) { DISH_TIME } else { Duration::ZERO };
     let (say, heard) = oneshot::channel();
     // Dropping `keep` is what ends the thread.
     let (keep, stop) = std::sync::mpsc::channel::<()>();
@@ -441,8 +448,8 @@ struct Signal {
     strength: i32,
 }
 
-/// The parts of a filter that measure the signal.
-fn meters(f: &IBaseFilter) -> Vec<IBDA_SignalStatistics> {
+/// The parts of a filter that can do something: measure the signal, choose the polarisation, talk to the dish.
+fn parts<T: Interface>(f: &IBaseFilter) -> Vec<T> {
     let mut out = Vec::new();
     // SAFETY: see the module's note. `kinds` is as long as the call is told.
     unsafe {
@@ -455,7 +462,7 @@ fn meters(f: &IBaseFilter) -> Vec<IBDA_SignalStatistics> {
             let mut node: Option<IUnknown> = None;
             // Pins 0 and 1 are the ends of the path through a tuner, by convention.
             if top.GetControlNode(0, 1, *k, &mut node).is_ok()
-                && let Some(s) = node.and_then(|n| n.cast::<IBDA_SignalStatistics>().ok())
+                && let Some(s) = node.and_then(|n| n.cast::<T>().ok())
             {
                 out.push(s);
             }
@@ -485,6 +492,103 @@ fn measure(all: &[IBDA_SignalStatistics]) -> Signal {
     s
 }
 
+/// The dish as a card's Windows driver lets us reach it.
+struct Wire {
+    /// Microsoft's own way to send DiSEqC, where the driver has it.
+    commands: IBDA_DiseqCommand,
+    polarity: Option<IBDA_FrequencyFilter>,
+    changes: Option<IBDA_DeviceControl>,
+    /// The voltage the last tune request asked for.
+    high: bool,
+    sent: u32,
+}
+
+impl Wire {
+    fn of(card: &IBaseFilter, high: bool) -> crate::error::Result<Wire> {
+        let Some(commands) = parts::<IBDA_DiseqCommand>(card).into_iter().next() else {
+            return Err(Error::msg(
+                "this card's Windows driver has no standard way to send dish switch commands (DiSEqC), so the dish can't be switched with it. A newer driver may have it; without a switch, on one satellite, the card can still be used",
+            ));
+        };
+        let w = Wire { commands, polarity: parts(card).into_iter().next(), changes: card.cast().ok(), high, sent: 0 };
+        // Drivers differ in which of these they know, and work without.
+        // SAFETY: see the module's note.
+        let _ = w.change(|| unsafe { w.commands.SetEnableDiseqCommands(true) });
+        // SAFETY: see the module's note.
+        let _ = w.change(|| unsafe { w.commands.SetDiseqRepeats(0) });
+        Ok(w)
+    }
+
+    /// Makes one change the way BDA wants them: opened, made, committed.
+    fn change(&self, make: impl Fn() -> windows::core::Result<()>) -> windows::core::Result<()> {
+        // SAFETY: see the module's note.
+        let opened = self.changes.as_ref().is_some_and(|c| unsafe { c.StartChanges() }.is_ok());
+        let made = make();
+        if opened && let Some(c) = &self.changes {
+            // SAFETY: see the module's note. Every opened change is committed, a failed one too, or the next can't open.
+            let committed = unsafe { c.CommitChanges() };
+            made.and(committed)
+        } else {
+            made
+        }
+    }
+
+    /// Has the driver choose an input itself, for those that don't take whole messages.
+    fn source(&self, input: u32, burst: bool) -> windows::core::Result<()> {
+        // SAFETY: see the module's note.
+        self.change(|| unsafe {
+            self.commands.SetDiseqUseToneBurst(burst)?;
+            self.commands.SetDiseqLNBSource(input)
+        })
+    }
+}
+
+fn refused(what: &str, e: &windows::core::Error) -> Error {
+    Error::msg(format!("this card's Windows driver refused {what} ({:#010x}), so the dish can't be switched with it", e.code().0))
+}
+
+impl Gear for Wire {
+    /// The driver turns the tone off for a message, and on again with the band.
+    fn tone(&mut self, _on: bool) -> crate::error::Result<()> {
+        Ok(())
+    }
+
+    /// The voltage goes with the polarisation: horizontal is 18 V.
+    fn high_voltage(&mut self, high: bool) -> crate::error::Result<()> {
+        if high == self.high {
+            return Ok(());
+        }
+        let Some(p) = &self.polarity else {
+            return Err(Error::msg(
+                "this card's Windows driver can't change the dish's voltage by itself, which one cable for several receivers needs",
+            ));
+        };
+        let way = if high { BDA_POLARISATION_LINEAR_H } else { BDA_POLARISATION_LINEAR_V };
+        // SAFETY: see the module's note.
+        self.change(|| unsafe { p.SetPolarity(way) }).map_err(|e| refused("to change the dish's voltage", &e))?;
+        self.high = high;
+        Ok(())
+    }
+
+    fn send(&mut self, message: &[u8]) -> crate::error::Result<()> {
+        self.sent += 1;
+        // SAFETY: see the module's note. The driver copies the message.
+        let Err(e) = self.change(|| unsafe { self.commands.put_DiseqSendCommand(self.sent, message) }) else { return Ok(()) };
+        // A 1.0 switch's input can also be chosen by its number.
+        if let [_, 0x10, 0x38, data] = message
+            && self.source(u32::from((data >> 2) & 3), false).is_ok()
+        {
+            return Ok(());
+        }
+        Err(refused("a dish switch command (DiSEqC)", &e))
+    }
+
+    /// After a message the burst is an extra, and asking for it here would choose an input again.
+    fn burst(&mut self, b: bool) -> crate::error::Result<()> {
+        if self.sent > 0 { Ok(()) } else { self.source(u32::from(b), true).map_err(|e| refused("a tone burst", &e)) }
+    }
+}
+
 /// A built graph. Dropping it stops the card.
 struct Graph {
     control: IMediaControl,
@@ -493,6 +597,7 @@ struct Graph {
     grabber: ISampleGrabber,
     space: ITuningSpace,
     kind: Space,
+    card: IBaseFilter,
     meters: Vec<IBDA_SignalStatistics>,
 }
 
@@ -601,27 +706,58 @@ fn build(ask: &Ask, kind: Space, first: &Tuning, flow: &Arc<Flow>) -> Tuned<Grap
         }
     }
 
-    let mut all = meters(&card);
-    all.extend(receiver.iter().flat_map(meters));
-    Ok(Graph { control: g.cast().map_err(set)?, events: g.cast().map_err(set)?, provider: head, grabber, space: tuning, kind, meters: all })
+    let mut all = parts(&card);
+    all.extend(receiver.iter().flat_map(parts::<IBDA_SignalStatistics>));
+    Ok(Graph {
+        control: g.cast().map_err(set)?,
+        events: g.cast().map_err(set)?,
+        provider: head,
+        grabber,
+        space: tuning,
+        kind,
+        card,
+        meters: all,
+    })
 }
 
 impl Graph {
+    /// Asks the card for a tuning.
+    fn ask(&self, t: &Tuning) -> windows::core::Result<()> {
+        let r = request(&self.space, self.kind, t)?;
+        // SAFETY: see the module's note.
+        unsafe { self.provider.SetTuneRequest(&r) }
+    }
+
+    /// Tells the dish something while the card is tuned to `t`.
+    fn speak(&self, t: &Tuning, steps: &[Step]) -> Tuned<()> {
+        Ok(dish::tell(steps, &mut Wire::of(&self.card, t.pol == "h")?)?)
+    }
+
     /// Runs the card and tries each tuning until one has a signal.
     fn lock(&self, ask: &Ask, stop: &Receiver<()>, flow: &Flow) -> Tuned<Tuning> {
         // SAFETY: see the module's note.
         unsafe { self.control.Run() }.map_err(|e| failed("the tuner could not be started", &e))?;
         let mut best = Signal::default();
+        let steps = ask.feed.as_ref().map_or(&[][..], |f| &f.steps);
+        let again = ask.feed.as_ref().map_or(&[][..], |f| &f.again);
+        if let Some(first) = ask.tries.first().filter(|_| !steps.is_empty()) {
+            // The first request gives the dish its power; the switch is told, and the loop below asks again.
+            self.ask(first).map_err(|e| failed("Windows' tuner support refused the tuning", &e))?;
+            self.speak(first, steps)?;
+            if let Some(aim) = ask.feed.as_ref().and_then(|f| f.aim.as_ref())
+                && !matches!(stop.recv_timeout(dish::turning(&format!("bda{}", ask.device), aim)), Err(RecvTimeoutError::Timeout))
+            {
+                return Err(Error::msg("stopped").into());
+            }
+        }
         for t in &ask.tries {
-            let asked = request(&self.space, self.kind, t).and_then(|r| {
-                // SAFETY: see the module's note.
-                unsafe { self.provider.SetTuneRequest(&r) }
-            });
+            let asked = self.ask(t);
             if let Err(e) = asked {
                 tracing::debug!(topic = "tuner", modulation = t.modulation, why = %e, "the tuner refused a tuning");
                 continue;
             }
             let (from, end) = (flow.seen.load(Relaxed), Instant::now() + ask.wait);
+            let mut repeat = (!again.is_empty()).then(|| Instant::now() + dish::patience());
             while Instant::now() < end {
                 match stop.recv_timeout(Duration::from_millis(100)) {
                     Err(RecvTimeoutError::Timeout) => {}
@@ -633,6 +769,10 @@ impl Graph {
                     tracing::debug!(topic = "tuner", quality = s.quality, strength = s.strength, modulation = t.modulation, "signal");
                     flow.live.store(true, Relaxed);
                     return Ok(t.clone());
+                }
+                if repeat.is_some_and(|r| Instant::now() >= r) {
+                    repeat = None;
+                    self.speak(t, again)?;
                 }
                 best.present |= s.present;
                 best.quality = best.quality.max(s.quality);
@@ -698,6 +838,29 @@ fn systems(f: &IBaseFilter) -> Vec<(&'static str, &'static str)> {
     out
 }
 
+/// Whether a satellite card's driver says it can't send dish commands. One that says nothing isn't judged.
+fn mute(f: &IBaseFilter) -> bool {
+    // SAFETY: see the module's note. `kinds` and `can` are as long as the calls are told.
+    unsafe {
+        let Ok(top) = f.cast::<IBDA_Topology>() else { return false };
+        let (mut n, mut kinds) = (0_u32, [0_u32; 32]);
+        if top.GetNodeTypes(&mut n, &mut kinds).is_err() {
+            return false;
+        }
+        let mut told = false;
+        for k in kinds.iter().take(n as usize) {
+            let (mut n, mut can) = (0_u32, [GUID::zeroed(); 32]);
+            if top.GetNodeInterfaces(*k, &mut n, &mut can).is_ok() {
+                told |= n > 0;
+                if can.iter().take(n as usize).any(|g| *g == IBDA_DiseqCommand::IID) {
+                    return false;
+                }
+            }
+        }
+        told
+    }
+}
+
 /// Lists the digital tuners Windows knows.
 pub(super) async fn discover() -> Vec<Found> {
     let (say, heard) = oneshot::channel();
@@ -706,12 +869,18 @@ pub(super) async fn discover() -> Vec<Found> {
         let Ok(_com) = Com::start() else { return };
         let mut out = Vec::new();
         for m in devices(&KSCATEGORY_BDA_NETWORK_TUNER) {
-            let known = filter_of(&m).map(|f| systems(&f)).unwrap_or_default();
+            let filter = filter_of(&m).ok();
+            let known = filter.as_ref().map(systems).unwrap_or_default();
+            let satellite = known.iter().any(|s| matches!(s.0, "dvbs" | "dvbs2"));
+            let mut detail = known.iter().map(|s| s.1).collect::<Vec<_>>().join(", ");
+            if satellite && filter.as_ref().is_some_and(mute) {
+                detail.push_str(" (its Windows driver can't switch between satellites: no DiSEqC)");
+            }
             let name = friendly_name(&m);
             let mut f = Found {
                 driver: "bda".into(),
                 name: if name.is_empty() { "Digital tuner".into() } else { name },
-                detail: known.iter().map(|s| s.1).collect::<Vec<_>>().join(", "),
+                detail,
                 options: [("device".to_string(), full_name(&m))].into(),
             };
             if let Some((system, _)) = known.first() {

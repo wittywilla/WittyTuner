@@ -68,3 +68,16 @@ async fn an_encrypted_channel_is_never_tuned() {
     let ch = Channel { encrypted: "marked".into(), locator: tuning("dvbt", 474_000_000, "").locator(1), ..Default::default() };
     assert!(matches!(b.open(&ch).await, Err(Error::Encrypted(_))));
 }
+
+/// On a shared cable the card sees only the user band, in the low band at 13 V, whatever the transponder is.
+#[test]
+fn a_shared_cable_is_tuned_at_the_user_bands_frequency() {
+    let options = [("dishSwitch", "jess"), ("userBand", "1"), ("userBandFrequency", "2096")];
+    let cfg = Config { options: options.map(|(k, v)| (k.to_string(), v.to_string())).into(), ..Default::default() };
+    let t = Tuning { pol: "h".into(), ..tuning("dvbs2", 12_187_000, "8psk") };
+    let feed = Dish::of(&cfg).unwrap().feed(&t).unwrap();
+    let ((low, high, split), seen) = as_windows_sees(&t, Some(&feed), dish::lnb_settings(&cfg));
+    assert_eq!((seen.frequency - low, low == high, seen.frequency < split, seen.pol.as_str()), (2_096_000, true, true, "v"));
+    let plain = Dish::of(&Config::default()).unwrap().feed(&t).unwrap();
+    assert_eq!(as_windows_sees(&t, Some(&plain), (1, 2, 3)), ((1, 2, 3), t));
+}

@@ -17,6 +17,7 @@ pub mod capture;
 pub mod catchup;
 pub mod command;
 pub mod demo;
+pub mod dish;
 pub mod dvb;
 pub mod error;
 pub mod gate;

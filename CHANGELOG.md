@@ -7,12 +7,15 @@ What changed in WittyTuner, newest first. What changed before it had a repositor
 
 ### What's new
 
+- **Satellite dish switches, shared cables and motors.** Satellite tuners on Linux and Windows can now choose between satellites: old two-way switches (tone burst), DiSEqC 1.0 and 1.1 switches, one cable for several receivers (Unicable and JESS), and dish motors (stored positions and USALS). Say which input holds which satellite in the tuner's settings. The same channel on two satellites stays two channels. On Windows the card's driver must be able to send DiSEqC; one that can't says so. Not tried with a real dish yet.
+- **Change a tuner's settings.** A tuner's page now opens a form with its name and settings, so it no longer has to be removed and added again.
 - **One source for every viewer of a channel.** A second viewer of a channel that is already playing joins it instead of taking another tuner or provider connection, so a tuner's limit counts channels, not viewers. A viewer who falls behind skips ahead and never holds the others up; a new viewer starts at the next PAT with the latest PAT and PMT first; the source closes five seconds after the last viewer leaves. Archive (catch-up) streams are still one per viewer.
 - **Channel lists stay fresh.** A job reads the channel lists of IPTV playlists, providers and network tuners again every day (setting "Read channel lists every (hours)", 0 turns it off).
 - **Dead channels hide themselves.** A light job opens each IPTV and provider channel every three days, one at a time and only while nothing is being watched. A channel that stays dead for three checks in a row is hidden ("Hidden because it stopped working") and shown again when it works. One you show yourself is never hidden again. Settings: "Look for dead channels every (days)" and "Hide a channel after this many dead checks".
 
 ### What's changed
 
+- **Passwords are typed hidden.** The form that adds a tuner now treats a password as one instead of as plain text.
 - **An encrypted stream is stopped before anything asks for its key.** FFmpeg asks for the key of an HLS playlist the moment it sees one. Every stream over HTTP now goes through a gate inside WittyTuner that reads each playlist first: a key stops the stream at once, the channel is marked as encrypted, and nothing asks for the key. A playlist can't send FFmpeg to any other place, and the stream's address and login are no longer on FFmpeg's command line.
 - **A playlist from the internet can't use a DASH stream.** Such a stream names addresses of its own that nothing could hold to the internet. One on your home network still plays.
 - **Testing a channel says when it turned out to be encrypted** instead of that no signal came.

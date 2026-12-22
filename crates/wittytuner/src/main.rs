@@ -45,6 +45,7 @@ fn module() -> witty::Module {
         .source(sources::FOUND, src(sources::FOUND))
         .source(sources::DRIVERS, src(sources::DRIVERS))
         .source(sources::ADD, src(sources::ADD))
+        .source(sources::EDIT, src(sources::EDIT))
         .source(sources::TUNER, src(sources::TUNER))
         .source(sources::CHANNELS, src(sources::CHANNELS))
         .source(sources::GUIDES, src(sources::GUIDES))

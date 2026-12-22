@@ -422,6 +422,7 @@ async fn the_screens_rows_draw_and_every_command_exists() {
     for op in [
         sources::CMD_ADD_FOUND,
         sources::CMD_ADD,
+        sources::CMD_UPDATE,
         sources::CMD_REMOVE,
         sources::CMD_REFRESH,
         sources::CMD_SCAN,
@@ -443,6 +444,34 @@ async fn the_screens_rows_draw_and_every_command_exists() {
             }
         }
     }
+}
+
+/// The form that changes a tuner starts at what is set, says of a password only that there is one, and hides what
+/// a dish connection doesn't need.
+#[test]
+fn a_tuners_form_shows_what_is_set() {
+    use wittytuner_core::{Driver, drivers};
+    let env = wittytuner_core::Env::default();
+    let of = |id: &str| -> Driver { drivers(&env).into_iter().find(|d| d.id == id).unwrap() };
+    let form = |id: &str, now: &[(&str, &str)]| {
+        let now = now.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        serde_json::to_value(sources::form(&of(id), "Dish", &now)).unwrap()
+    };
+    let control =
+        |rows: &Value, key: &str| rows.as_array().unwrap().iter().find(|r| r["id"] == format!("f-{key}")).unwrap()["control"].clone();
+    let rows = form("dvb", &[("dishSwitch", "switch4"), ("dishInputs", "1 19.2E\n2 13E")]);
+    assert_eq!(rows[0]["route"], "/page/wittytuner-dish");
+    let c = control(&rows, "dishSwitch");
+    assert_eq!(c["value"], "switch4");
+    assert_eq!(c["options"][2], json!({"value": "switch4", "label": "Switch with up to 4 inputs (DiSEqC 1.0)"}));
+    let c = control(&rows, "dishInputs");
+    assert_eq!((&c["value"], &c["multiline"]), (&json!("1 19.2E\n2 13E"), &json!(true)));
+    assert_eq!(c["showIf"], json!({"name": "options.dishSwitch", "equals": "none", "not": true}));
+    assert_eq!(control(&form("dvb", &[]), "dishSwitch")["value"], "none");
+    let rows = form("xtream", &[("password", MASKED)]);
+    let c = control(&rows, "password");
+    assert_eq!((&c["type"], &c["hasValue"]), (&json!("secret"), &json!(true)));
+    assert!(!rows.to_string().contains(MASKED));
 }
 
 #[tokio::test]

@@ -316,6 +316,27 @@ pub struct Field {
     /// The choices, for a select.
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub options: Vec<String>,
+    /// What a person reads for each choice, in the same order; empty when the choices say it themselves.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub labels: Vec<String>,
+    /// An example, shown while it is empty.
+    #[serde(skip_serializing_if = "String::is_empty", default)]
+    pub example: String,
+    /// Forms show it only while another setting has, or hasn't, a value.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub shown: Option<Shown>,
+}
+
+/// When a form shows a setting.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shown {
+    /// The other setting's key.
+    pub key: String,
+    /// Its value.
+    pub value: String,
+    /// It must not have that value.
+    #[serde(skip_serializing_if = "is_false", default)]
+    pub not: bool,
 }
 
 impl Field {
@@ -341,6 +362,26 @@ impl Field {
     /// Sets the choices.
     pub fn options(mut self, o: &[&str]) -> Self {
         self.options = o.iter().map(|s| s.to_string()).collect();
+        self
+    }
+    /// Sets the example an empty field shows.
+    pub fn example(mut self, e: &str) -> Self {
+        self.example = e.into();
+        self
+    }
+    /// Says what a person reads for each choice.
+    pub fn labels(mut self, l: &[&str]) -> Self {
+        self.labels = l.iter().map(|s| s.to_string()).collect();
+        self
+    }
+    /// Shows it only while another setting has this value.
+    pub fn shown_when(mut self, key: &str, value: &str) -> Self {
+        self.shown = Some(Shown { key: key.into(), value: value.into(), not: false });
+        self
+    }
+    /// Shows it only while another setting has a different value.
+    pub fn shown_unless(mut self, key: &str, value: &str) -> Self {
+        self.shown = Some(Shown { key: key.into(), value: value.into(), not: true });
         self
     }
 }

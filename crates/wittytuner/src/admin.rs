@@ -9,7 +9,7 @@ use crate::{
     manager::{ChannelRow, Manager, TunerView},
     sources::{
         CMD_HEALTH, CMD_REFRESH, CMD_SCAN, CMD_SHOW_ALL, CMD_TEST, PAGE_FILTER, PAGE_SETUP, PAGE_SETUP_CHANNELS, PAGE_SETUP_DETAILS,
-        PAGE_SETUP_DONE, PAGE_SETUP_GUIDE, PAGE_SETUP_TRY, PAGE_TUNER, Row, command, escape, row,
+        PAGE_SETUP_DONE, PAGE_SETUP_GUIDE, PAGE_SETUP_TRY, PAGE_TUNER, Row, command, edit_row, escape, row,
     },
 };
 use serde_json::json;
@@ -409,6 +409,7 @@ impl Manager {
             command(&mut r, CMD_SCAN, &sid, json!({}), "");
             rows.push(r);
         }
+        rows.push(edit_row(&t));
         let mut r = row("showall", "Show every channel", "Channels that are shown are offered to WittyTV.", "check");
         command(&mut r, CMD_SHOW_ALL, &sid, json!({"enabled": true}), "");
         rows.push(r);

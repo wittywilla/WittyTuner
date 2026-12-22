@@ -16,6 +16,7 @@ use witty::{
     Cx, Problem,
     module::{SourceAnswer, SourceRequest},
 };
+use wittytuner_core::Driver;
 
 /// The tuners.
 pub const TUNERS: &str = "wittytuner.tuners";
@@ -25,6 +26,8 @@ pub const FOUND: &str = "wittytuner.found";
 pub const DRIVERS: &str = "wittytuner.drivers";
 /// The form that adds one tuner.
 pub const ADD: &str = "wittytuner.addForm";
+/// The form that changes one tuner.
+pub const EDIT: &str = "wittytuner.editForm";
 /// One tuner.
 pub const TUNER: &str = "wittytuner.tuner";
 /// A tuner's channels.
@@ -69,6 +72,10 @@ pub const PAGE_SETUP_TRY: &str = "wittytuner-setup-try";
 pub const PAGE_SETUP_GUIDE: &str = "wittytuner-setup-guide";
 /// The setup's last step.
 pub const PAGE_SETUP_DONE: &str = "wittytuner-setup-done";
+/// The page that changes a tuner's settings.
+pub const PAGE_EDIT: &str = "wittytuner-edit";
+/// What dish switches, shared cables and motors need.
+pub const PAGE_DISH: &str = "wittytuner-dish";
 /// The page that adds one.
 pub const PAGE_ADD: &str = "wittytuner-add";
 
@@ -77,6 +84,9 @@ pub const CMD_ADD_FOUND: &str = "wittytuner:found.add";
 /// Adds a tuner from the form.
 #[allow(dead_code)]
 pub const CMD_ADD: &str = "wittytuner:tuner.add";
+/// Changes a tuner from the form.
+#[allow(dead_code)]
+pub const CMD_UPDATE: &str = "wittytuner:tuner.update";
 /// Shows or hides every channel of a tuner.
 pub const CMD_SHOW_ALL: &str = "wittytuner:tuner.showAll";
 /// Tunes one channel for a few seconds.
@@ -232,6 +242,7 @@ impl Manager {
                 })
                 .collect(),
             ADD => self.add_form(&param(req, "driver")).await,
+            EDIT => self.edit_form(param(req, "tuner").parse().unwrap_or(0)).await,
             TUNER => self.tuner_rows(param(req, "tuner").parse().unwrap_or(0)).await,
             CHANNELS => {
                 let mut f = Filter::parse(&param(req, "filter"));
@@ -320,24 +331,14 @@ impl Manager {
 
     async fn add_form(&self, driver: &str) -> Vec<Row> {
         let Some(d) = self.drivers().await.into_iter().find(|d| d.id == driver) else { return Vec::new() };
-        let mut name = row("name", "Name", "What you will call it", "settings");
-        name.insert("control".into(), json!({ "type": "field", "name": "name", "value": d.name }));
-        let mut rows = vec![name];
-        for f in &d.fields {
-            let mut r = row(&format!("f-{}", f.key), &f.label, &f.help, "settings");
-            let name = format!("options.{}", f.key);
-            let c = match f.kind.as_str() {
-                "select" => {
-                    json!({ "type": "select", "name": name, "value": f.default, "options": f.options.iter().map(|o| json!({"value": o, "label": o})).collect::<Vec<_>>() })
-                }
-                "toggle" => json!({ "type": "switch", "name": name, "value": f.default == "true" }),
-                "password" => json!({ "type": "field", "name": name, "value": f.default, "secret": true }),
-                _ => json!({ "type": "field", "name": name, "value": f.default }),
-            };
-            r.insert("control".into(), c);
-            rows.push(r);
-        }
-        rows
+        form(&d, &d.name, &BTreeMap::new())
+    }
+
+    /// The same settings of a tuner that is there already, as they are now.
+    async fn edit_form(&self, id: i64) -> Vec<Row> {
+        let Ok(t) = self.tuner(id) else { return Vec::new() };
+        let Some(d) = self.drivers().await.into_iter().find(|d| d.id == t.driver) else { return Vec::new() };
+        form(&d, &t.name, &t.options)
     }
 
     async fn tuner_rows(&self, id: i64) -> Vec<Row> {
@@ -399,6 +400,7 @@ impl Manager {
                 rows.push(r);
             }
         }
+        rows.push(edit_row(&t));
         let mut r = row("remove", "Remove this tuner", "Its channels and guide go with it.", "close");
         command(&mut r, CMD_REMOVE, &sid, json!({}), &format!("Remove {}?", t.name));
         rows.push(r);
@@ -444,6 +446,58 @@ impl Manager {
             })
             .collect()
     }
+}
+
+/// The row that opens a tuner's settings.
+pub(crate) fn edit_row(t: &TunerView) -> Row {
+    let mut r = row("edit", "Change its settings", "Its name, and how it is reached and connected.", "settings");
+    r.insert("route".into(), json!(format!("/page/{PAGE_EDIT}?item={}&name={}", t.id, escape(&t.name))));
+    r
+}
+
+/// The row that explains dish switches, for kinds of tuner that have them.
+pub(crate) fn dish_help() -> Row {
+    let mut r = row("dish", "Satellite dish with a switch, a shared cable or a motor?", "What to fill in, with examples.", "info");
+    r.insert("route".into(), json!(format!("/page/{PAGE_DISH}")));
+    r
+}
+
+/// A tuner's name and settings as controls. `now` is what they are, for a tuner that is there already; what it
+/// lacks starts at the default. A password is never in it, only that there is one.
+pub(crate) fn form(d: &Driver, name: &str, now: &BTreeMap<String, String>) -> Vec<Row> {
+    let mut rows = Vec::new();
+    // First, so that nothing typed is lost by going to read it.
+    if d.fields.iter().any(|f| f.key == "dishSwitch") {
+        rows.push(dish_help());
+    }
+    let mut r = row("name", "Name", "What you will call it", "settings");
+    r.insert("control".into(), json!({ "type": "field", "name": "name", "value": name }));
+    rows.push(r);
+    for f in &d.fields {
+        let mut r = row(&format!("f-{}", f.key), &f.label, &f.help, "settings");
+        let value = now.get(&f.key).filter(|v| !v.is_empty()).unwrap_or(&f.default);
+        let mut c = match f.kind.as_str() {
+            "select" => {
+                let label = |i: usize, o: &String| f.labels.get(i).unwrap_or(o).clone();
+                let options: Vec<Value> = f.options.iter().enumerate().map(|(i, o)| json!({"value": o, "label": label(i, o)})).collect();
+                json!({ "type": "select", "value": value, "options": options })
+            }
+            "toggle" => json!({ "type": "switch", "value": value == "true" }),
+            "password" => json!({ "type": "secret", "hasValue": !value.is_empty() }),
+            "textarea" => json!({ "type": "field", "value": value, "multiline": true }),
+            _ => json!({ "type": "field", "value": value }),
+        };
+        c["name"] = json!(format!("options.{}", f.key));
+        if !f.example.is_empty() {
+            c["placeholder"] = json!(f.example);
+        }
+        if let Some(s) = &f.shown {
+            c["showIf"] = json!({ "name": format!("options.{}", s.key), "equals": s.value, "not": s.not });
+        }
+        r.insert("control".into(), c);
+        rows.push(r);
+    }
+    rows
 }
 
 /// Gives an SDUI source its rows.
