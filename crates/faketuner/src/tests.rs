@@ -75,6 +75,9 @@ async fn a_host_takes_its_answers() {
     let keep = tempfile::tempdir().unwrap();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("module");
     let checked = witty_manifest::check(&root, None);
+    // A warning or an error means a server may refuse a part of the module; a note does not.
+    let wrong: String = checked.found.iter().filter(|f| f.severity.to_string() != "info").map(ToString::to_string).collect();
+    assert!(wrong.is_empty(), "{wrong}");
     let manifest =
         checked.manifest.unwrap_or_else(|| panic!("the manifest: {}", checked.found.iter().map(ToString::to_string).collect::<String>()));
     let exe = std::env::current_exe().unwrap().to_string_lossy().into_owned();
