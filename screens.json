@@ -427,6 +427,11 @@
       "description": "Tuners: starts a channel scan (item: the tuner's ID)."
     },
     {
+      "op": "wittytuner:channel.checkAgain",
+      "label": "Check again",
+      "description": "Tuners: tries again a channel once seen to be encrypted (item: its ID)."
+    },
+    {
       "op": "wittytuner:tuner.healthStop",
       "label": "Stop checking",
       "description": "Tuners: stops a running channel check (item: the tuner's ID), keeping what it found."
@@ -594,7 +599,7 @@
           "component": "List",
           "props": {
             "empty": "message",
-            "emptyText": "Nothing found on the network yet.",
+            "emptyText": "No tuner found on the network. Check that it is switched on and on the same network as this server, or add it by hand below.",
             "focusable": true,
             "title": "Found on this network"
           },
@@ -694,7 +699,7 @@
             "empty": "message",
             "emptyText": "This tuner is gone.",
             "focusable": true,
-            "title": ""
+            "title": "Tuner"
           },
           "source": {
             "type": "wittytuner.tuner",
@@ -904,7 +909,7 @@
             "empty": "message",
             "emptyText": "Nothing was checked on this machine yet.",
             "focusable": true,
-            "title": ""
+            "title": "Encrypted channels"
           },
           "source": {
             "type": "wittytuner.help"
@@ -962,7 +967,7 @@
           "component": "List",
           "props": {
             "empty": "message",
-            "emptyText": "Nothing found on the network yet. Pick a kind below.",
+            "emptyText": "No tuner found on the network. Check that it is switched on and on the same network as this server, or pick its kind below.",
             "focusable": true,
             "title": "Found on this network"
           },
@@ -1034,7 +1039,7 @@
             "empty": "message",
             "emptyText": "Nothing to choose from.",
             "focusable": true,
-            "title": ""
+            "title": "Choices"
           },
           "source": {
             "type": "wittytuner.facet",
@@ -1169,9 +1174,9 @@
           "component": "List",
           "props": {
             "empty": "message",
-            "emptyText": "",
+            "emptyText": "There is no next step from here.",
             "focusable": true,
-            "title": ""
+            "title": "Next step"
           },
           "source": {
             "type": "wittytuner.setupNav",
@@ -1252,9 +1257,9 @@
           "component": "List",
           "props": {
             "empty": "message",
-            "emptyText": "",
+            "emptyText": "There is no next step from here.",
             "focusable": true,
-            "title": ""
+            "title": "Next step"
           },
           "source": {
             "type": "wittytuner.setupNav",
@@ -1338,9 +1343,9 @@
           "component": "List",
           "props": {
             "empty": "message",
-            "emptyText": "",
+            "emptyText": "There is no next step from here.",
             "focusable": true,
-            "title": ""
+            "title": "Next step"
           },
           "source": {
             "type": "wittytuner.setupNav",
@@ -1403,9 +1408,9 @@
           "component": "List",
           "props": {
             "empty": "message",
-            "emptyText": "",
+            "emptyText": "There is no next step from here.",
             "focusable": true,
-            "title": ""
+            "title": "Next step"
           },
           "source": {
             "type": "wittytuner.setupNav",

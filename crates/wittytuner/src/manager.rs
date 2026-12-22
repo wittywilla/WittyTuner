@@ -10,6 +10,7 @@ use crate::{
     store::{ChanRec, GuideRec, Store, TunerRec, now},
 };
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     sync::{Arc, Mutex, MutexGuard, atomic::AtomicU64},
@@ -31,7 +32,7 @@ const MISSING_KEEP: i64 = 7 * 24 * 3600;
 const MAX_CHANNELS: usize = 100_000;
 
 /// How long one scan may take.
-const SCAN_LIMIT: Duration = Duration::from_secs(30 * 60);
+const SCAN_LIMIT: Duration = Duration::from_secs(2 * 60 * 60);
 
 /// How long a search for tuners may take.
 const SEARCH_LIMIT: Duration = Duration::from_secs(30);
@@ -174,6 +175,8 @@ pub struct Manager {
     /// What trying a channel found last, per tuner, for the setup's try step.
     pub(crate) tries: Mutex<HashMap<i64, crate::check::TestResult>>,
     pub(crate) found: Mutex<(Option<Instant>, Vec<Found>)>,
+    /// Whether the last search was stopped for taking too long.
+    pub(crate) search_late: AtomicBool,
     /// The folders a page may name files in (`files.rs`).
     pub(crate) folders: Mutex<Vec<std::path::PathBuf>>,
     /// One search for tuners at a time: whoever asks meanwhile gets its answer.
@@ -217,6 +220,7 @@ impl Manager {
             let _ = std::fs::create_dir_all(d);
         }
         Arc::new_cyclic(|me| Manager {
+            search_late: AtomicBool::new(false),
             folders: Mutex::new(own.into_iter().collect()),
             searching: Default::default(),
             me: me.clone(),
@@ -563,8 +567,16 @@ impl Manager {
             }
         });
         self.ensure_guide(id, &*s);
+        self.match_new().await;
         self.host.channels_changed().await;
         Ok(())
+    }
+
+    /// Matches channels to a guide that is there already; with none, there is nothing to do.
+    async fn match_new(&self) {
+        if let Err(e) = self.auto_match().await {
+            tracing::debug!(topic = "guide", "channels could not be matched to the guide: {}", e.words());
+        }
     }
 
     /// Offers a source's own guide address as a guide source.
@@ -574,6 +586,7 @@ impl Manager {
             return;
         }
         let headers = s.guide_headers();
+        let new = self.store.with(|st, _| st.guides.iter().find(|g| g.tuner_id == Some(id)).is_none_or(|g| g.url != info.guide_url));
         self.store.change(|st, _, _| {
             let name = format!("From {}", info.name);
             match st.guides.iter_mut().find(|g| g.tuner_id == Some(id)) {
@@ -588,6 +601,14 @@ impl Manager {
             }
         });
         let _ = self.store.flush();
+        // Read now, not at the next round of the guide job.
+        if new && let Some(me) = self.me.upgrade() {
+            tokio::spawn(async move {
+                if let Err(e) = me.fetch_guide(id).await {
+                    tracing::warn!(topic = "guide", source = id, "guide read failed: {}", e.words());
+                }
+            });
+        }
     }
 
     /// Merges a channel list: what the source says is replaced, what was found out about a channel stays.
@@ -631,7 +652,9 @@ impl Manager {
                 match by_key.get(&c.id) {
                     Some(&i) => {
                         let r = &mut have[i];
-                        let matched_by_us = c.epg_id == r.epg_src && !matches!(r.epg_how.as_str(), "" | "source");
+                        // A match made by hand stays whatever the source says; an automatic one while the source says the same.
+                        let matched_by_us =
+                            r.epg_how == "manual" || (c.epg_id == r.epg_src && !matches!(r.epg_how.as_str(), "" | "source"));
                         let epg = if matched_by_us { r.ch.epg_id.clone() } else { c.epg_id.clone() };
                         if !matched_by_us {
                             r.epg_score = 0;
@@ -760,6 +783,26 @@ impl Manager {
             .ok_or(Fail::NotFound)
     }
 
+    /// Forgets that a stream was once seen to be encrypted, so the channel is tried again: a broadcaster may
+    /// have stopped protecting it, or it may have been protected for one programme. What the source itself
+    /// marks as protected stays, and the guard looks at the new stream as at any other.
+    pub fn forget_encrypted(&self, channel: i64) {
+        self.store.change(|_, ch, dirty| {
+            for (t, list) in ch.iter_mut() {
+                if let Some(c) = list.iter_mut().find(|c| c.id == channel && !c.seen_encrypted.is_empty()) {
+                    c.seen_encrypted.clear();
+                    dirty.insert(*t);
+                }
+            }
+        });
+        self.store.flush_soon();
+    }
+
+    /// Whether it is only what a stream showed that keeps a channel from being played.
+    pub(crate) fn only_seen_encrypted(&self, channel: i64) -> bool {
+        self.find(channel).is_ok_and(|(_, c)| c.ch.encrypted.is_empty() && !c.seen_encrypted.is_empty())
+    }
+
     /// Keeps what a stream showed: why it is encrypted, or "" for clear.
     pub fn note_stream(&self, channel: i64, why: &str) {
         let why = wittytuner_core::clip(why, 300);
@@ -802,6 +845,7 @@ impl Manager {
                 return Err(Fail::bad("that tuner is already scanning"));
             }
         }
+        self.free_idle(id);
         if lock(&self.inuse).get(&id).copied().unwrap_or(0) > 0 {
             return Err(Fail::bad("that tuner is in use: stop watching or recording first"));
         }
@@ -809,6 +853,7 @@ impl Manager {
         let held = Held { inuse: self.inuse.clone(), tuner: id };
         lock(&self.scans).insert(id, ScanState { running: true, ..Default::default() });
         tracing::info!(topic = "tuner", tuner = id, "channel scan started");
+        let task = self.host.task_start("Finding channels on a tuner").await;
         let me = self.clone();
         let source = source.to_string();
         let h = tokio::spawn(async move {
@@ -833,6 +878,7 @@ impl Manager {
                     added = me.save_channels(id, list);
                     me.set_error(id, "");
                     me.ensure_guide(id, &*s);
+                    me.match_new().await;
                 }
                 Err(e) => {
                     err = Fail::of(&e).words();
@@ -866,6 +912,8 @@ impl Manager {
                 }
             }
             let _ = me.store.flush();
+            let said = if err.is_empty() { format!("{added} new channels") } else { err.clone() };
+            me.host.task_end(task, err.is_empty(), &said).await;
             if err.is_empty() {
                 tracing::info!(topic = "tuner", tuner = id, added, "channel scan finished");
                 me.host.channels_changed().await;
@@ -888,7 +936,9 @@ impl Manager {
     pub async fn discover(&self) -> Vec<Found> {
         let cfg = self.learn().await;
         let env = self.env("", &BTreeMap::new(), &cfg);
-        let mut found = tokio::time::timeout(SEARCH_LIMIT, discover(&env)).await.unwrap_or_default();
+        let answer = tokio::time::timeout(SEARCH_LIMIT, discover(&env)).await;
+        self.search_late.store(answer.is_err(), Ordering::Relaxed);
+        let mut found = answer.unwrap_or_default();
         let have = self.store.with(|s, _| s.tuners.clone());
         if cfg.prefs.demo && !have.iter().any(|t| t.driver == "demo") && !found.iter().any(|f| f.driver == "demo") {
             found.push(Found {

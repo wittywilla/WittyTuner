@@ -33,10 +33,18 @@ pub fn resolve(allowed: &[PathBuf], place: &str, folder: bool) -> Result<PathBuf
         let inside = allowed.iter().filter_map(|a| std::fs::canonicalize(a).ok()).any(|a| real.starts_with(a));
         let kind = std::fs::metadata(&real).is_ok_and(|m| if folder { m.is_dir() } else { m.is_file() });
         if inside && kind {
-            return Ok(real);
+            return Ok(plain(real));
         }
     }
     Err(refused())
+}
+
+/// Windows spells a real path `\\?\C:\...`, which FFmpeg and people don't: the ordinary spelling of the same.
+fn plain(p: PathBuf) -> PathBuf {
+    match p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        Some(s) if s.as_bytes().get(1) == Some(&b':') => PathBuf::from(s),
+        _ => p,
+    }
 }
 
 #[cfg(test)]

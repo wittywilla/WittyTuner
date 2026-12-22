@@ -24,15 +24,15 @@ use std::{
     time::Duration,
 };
 use witty::web::Body;
-use wittytuner_core::{Channel, Stream, catchup::MAX_ARCHIVE_SPAN, error::is_encrypted, gate::transport};
+use wittytuner_core::{Channel, Stream, catchup::MAX_ARCHIVE_SPAN, gate::transport};
 
 /// How long a stream the host never fetched is held.
 const UNTAKEN: Duration = Duration::from_secs(90);
 
-/// How long a device or provider may take to start a channel.
-const OPEN_TIME: Duration = Duration::from_secs(30);
+/// How long a device or provider may take to start a channel: a channel with other addresses tries each in turn.
+const OPEN_TIME: Duration = Duration::from_secs(90);
 /// The most backups tried for one channel.
-const MAX_BACKUPS: usize = 8;
+const MAX_BACKUPS: usize = 16;
 
 /// A viewer the host holds, from its opening to its release. Several slots can share one upstream.
 pub struct Slot {
@@ -137,6 +137,16 @@ impl Manager {
         if dev > 0 { dev } else { lock(&self.cfg).prefs.streams_at_once.max(1) }
     }
 
+    /// Closes the streams of a tuner that nobody is watching any more.
+    pub(crate) fn free_idle(&self, tuner: i64) {
+        let open: Vec<_> = lock(&self.ups).values().filter(|u| u.tuner == tuner).cloned().collect();
+        for u in open {
+            if u.close_if_idle() && lock(&self.inuse).get(&tuner).copied().unwrap_or(0) == 0 {
+                break;
+            }
+        }
+    }
+
     /// Opens one channel, with no backups, within its tuner's limit, and keeps what that showed about it.
     pub(crate) async fn open_channel(&self, channel: i64, start: i64, end: i64) -> Result<Opened, Fail> {
         let (t, c) = self.find(channel)?;
@@ -147,7 +157,12 @@ impl Manager {
         if start != 0 {
             let n = now();
             let days = c.ch.catchup_days;
-            if days <= 0 || start < 0 || start > n || start < n - days * 86400 || (end != 0 && (end <= start || end - start > MAX_ARCHIVE_SPAN)) {
+            if days <= 0
+                || start < 0
+                || start > n
+                || start < n - days * 86400
+                || (end != 0 && (end <= start || end - start > MAX_ARCHIVE_SPAN))
+            {
                 return Err(Fail::NoArchive);
             }
         }
@@ -164,6 +179,9 @@ impl Manager {
             ));
         }
         let limit = self.limit_of(&t, Some(s.info().max_streams));
+        if lock(&self.inuse).get(&t.id).copied().unwrap_or(0) as i64 >= limit {
+            self.free_idle(t.id);
+        }
         {
             let mut u = lock(&self.inuse);
             let n = u.entry(t.id).or_default();
@@ -392,7 +410,6 @@ impl Manager {
         }
         if let Some(e) = &out.error
             && out.why.is_empty()
-            && is_encrypted(e)
         {
             return Err(Fail::of(e));
         }
