@@ -62,7 +62,7 @@ pub fn drivers() -> Vec<Driver> {
 /// filter.
 pub fn check_device_name(names: &[&str]) -> Result<()> {
     for n in names {
-        if n.starts_with('-') || n.contains(['\r', '\n', '"']) || n.len() > 200 {
+        if n.starts_with('-') || n.contains(['\r', '\n', '"']) || n.len() > 400 {
             return Err(Error::msg("that device name cannot be used"));
         }
     }
@@ -73,7 +73,8 @@ pub fn check_device_name(names: &[&str]) -> Result<()> {
 /// picture is deinterlaced here, so whoever plays it doesn't have to be told. No `-map`: with two inputs
 /// (a picture and a sound device) FFmpeg takes one of each.
 pub fn encode_args(interlaced: bool) -> Vec<String> {
-    let mut v: Vec<&str> = vec!["-c:v", "mpeg2video", "-pix_fmt", "yuv420p", "-b:v", "12M", "-maxrate", "15M", "-bufsize", "4M", "-g", "15"];
+    let mut v: Vec<&str> =
+        vec!["-c:v", "mpeg2video", "-pix_fmt", "yuv420p", "-b:v", "12M", "-maxrate", "15M", "-bufsize", "4M", "-g", "15"];
     if interlaced {
         v.extend(["-vf", "yadif"]);
     }
@@ -160,6 +161,7 @@ static AVF_LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[(\d+)\]\s+(.+
 pub fn parse_dshow_devices(out: &str) -> (Vec<String>, Vec<String>) {
     let (mut video, mut audio) = (Vec::new(), Vec::new());
     let mut section = "";
+    let mut last = String::new();
     for line in out.split('\n') {
         let line = line.trim_end_matches(['\r', ' ']);
         if line.contains("DirectShow video devices") {
@@ -168,9 +170,22 @@ pub fn parse_dshow_devices(out: &str) -> (Vec<String>, Vec<String>) {
             section = "audio";
         }
         if line.contains("Alternative name") {
+            // FFmpeg splits `video=a:audio=b` at colons, so a device named with one is asked for by its other name.
+            if let (Some(i), Some(j)) = (line.find('"'), line.rfind('"'))
+                && j > i + 1
+            {
+                let other = &line[i + 1..j];
+                for list in [&mut video, &mut audio] {
+                    if list.last().is_some_and(|n: &String| n.contains(':') && last == *n) {
+                        list.pop();
+                        list.push(other.to_string());
+                    }
+                }
+            }
             continue;
         }
         if let Some(m) = DSHOW_LINE.captures(line) {
+            last = m[1].to_string();
             if &m[2] == "video" {
                 video.push(m[1].to_string())
             } else {
@@ -185,6 +200,7 @@ pub fn parse_dshow_devices(out: &str) -> (Vec<String>, Vec<String>) {
             && j > i
         {
             let name = line[i + 1..j].to_string();
+            last.clone_from(&name);
             if section == "video" { video.push(name) } else { audio.push(name) }
         }
     }
@@ -206,9 +222,11 @@ pub fn parse_avf_devices(out: &str) -> (Vec<String>, Vec<String>) {
         }
         if let Some(m) = AVF_LINE.captures(line) {
             // Skip the [AVFoundation indev @ 0x...] prefix: only the last bracket counts.
+            // A colon separates picture from sound in `-i`, so such a device goes by its number.
+            let name = if m[2].contains(':') { m[1].to_string() } else { m[2].to_string() };
             match section {
-                "video" => video.push(m[2].to_string()),
-                "audio" => audio.push(m[2].to_string()),
+                "video" => video.push(name),
+                "audio" => audio.push(name),
                 _ => {}
             }
         }
