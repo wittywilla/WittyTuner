@@ -171,13 +171,14 @@ pub struct Store {
 
 /// Writes a file whole or not at all, readable by this user only.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes)?;
+    let mut how = std::fs::OpenOptions::new();
+    how.write(true).create(true).truncate(true);
+    // Set as the file is made: a module may not change it afterwards.
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
-    }
+    std::os::unix::fs::OpenOptionsExt::mode(&mut how, 0o600);
+    how.open(&tmp)?.write_all(bytes)?;
     std::fs::rename(&tmp, path)
 }
 

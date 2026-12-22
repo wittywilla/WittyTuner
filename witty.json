@@ -17,7 +17,10 @@
     {
       "capability": "network",
       "any": true,
-      "why": "Reads the tuners, playlists and guide sources an administrator adds, here or on the internet. The server's owner chooses which networks it may reach."
+      "why": "Reads the tuners, playlists and guide sources an administrator adds, here or on the internet. The server's owner chooses which networks it may reach.",
+      "ports": [
+        { "protocol": "tcp", "from": 47601, "to": 47700, "why": "The demo tuner, which only this computer can reach." }
+      ]
     },
     {
       "capability": "programs",
