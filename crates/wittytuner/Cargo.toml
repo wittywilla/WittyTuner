@@ -24,6 +24,7 @@ witty = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "757b9e3b4d
 wittytuner-core = { path = "../wittytuner-core" }
 
 [dev-dependencies]
+axum = { version = "0.8", default-features = false }
 tempfile = "3.27.0"
 witty-host = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "757b9e3b4da5c2e74aa0521a0e726f5793bb5886" }
 witty-manifest = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "757b9e3b4da5c2e74aa0521a0e726f5793bb5886" }

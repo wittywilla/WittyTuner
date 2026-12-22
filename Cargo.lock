@@ -3358,6 +3358,7 @@ name = "wittytuner"
 version = "0.10.0-alpha"
 dependencies = [
  "async-trait",
+ "axum",
  "bytes",
  "flate2",
  "futures-util",
