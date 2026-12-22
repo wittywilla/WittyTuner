@@ -21,11 +21,11 @@ use wittytuner_core::ChannelView;
 
 #[derive(Default)]
 pub(crate) struct Fake {
-    ids: Mutex<Vec<GuideId>>,
-    puts: Mutex<Vec<(String, u32, bool, String)>>,
-    forgotten: Mutex<Vec<String>>,
+    pub(crate) ids: Mutex<Vec<GuideId>>,
+    pub(crate) puts: Mutex<Vec<(String, u32, bool, String)>>,
+    pub(crate) forgotten: Mutex<Vec<String>>,
     pub(crate) changed: Mutex<u32>,
-    demo: bool,
+    pub(crate) demo: bool,
     pub(crate) tools: Tools,
 }
 
