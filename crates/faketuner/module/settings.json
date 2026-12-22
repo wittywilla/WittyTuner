@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "breakContract": {
+      "type": "boolean",
+      "title": "List a channel the contract doesn't allow",
+      "description": "Adds a channel with no id, so the server has to refuse the whole list.",
+      "default": false
+    }
+  }
+}

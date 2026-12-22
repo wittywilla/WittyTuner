@@ -1,0 +1,428 @@
+{
+  "$schema": "https://schemas.wittymediaserver.com/module/7/feature.json",
+  "name": "tv.tuner",
+  "title": "TV tuners",
+  "version": "1.0.0",
+  "calls": [
+    {
+      "name": "channels",
+      "summary": "Every channel of every tuner. The owner's number, name, guide and logo choices stay WittyTV's and are not here.",
+      "request": {
+        "type": "object",
+        "properties": {}
+      },
+      "response": {
+        "type": "object",
+        "required": [
+          "channels"
+        ],
+        "properties": {
+          "channels": {
+            "type": "array",
+            "maxItems": 100000,
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "tunerId",
+                "tunerName",
+                "driver",
+                "sourceId",
+                "number",
+                "name",
+                "security",
+                "enabled"
+              ],
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "tunerId": {
+                  "type": "integer"
+                },
+                "tunerName": {
+                  "type": "string",
+                  "maxLength": 100,
+                  "description": "The tuner's (source's) name as the owner set it, e.g. 'Antenna'. Same as status.sources[].name."
+                },
+                "driver": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9]{1,32}$",
+                  "description": "The tuner's driver kind, e.g. dvb, satip, network, xtream, v4l2, command, demo. Open set: show unknown kinds as-is."
+                },
+                "sourceId": {
+                  "type": "string",
+                  "pattern": "^[0-9]{1,18}$"
+                },
+                "number": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "group": {
+                  "type": "string"
+                },
+                "callsign": {
+                  "type": "string"
+                },
+                "logoUrl": {
+                  "type": "string",
+                  "description": "http or https only. Anything else is dropped. Never sent to the apps."
+                },
+                "hd": {
+                  "type": "boolean"
+                },
+                "radio": {
+                  "type": "boolean"
+                },
+                "security": {
+                  "enum": [
+                    "clear",
+                    "encrypted",
+                    "unknown"
+                  ],
+                  "description": "unknown: nobody can tell until it is tuned."
+                },
+                "encrypted": {
+                  "type": "string",
+                  "description": "Why it is protected."
+                },
+                "clearAlternatives": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "description": "Channels of the same station (call sign, name or over-the-air number) known to play clear, from an ATSC 1.0 version, another tuner or a playlist; best first. Only on channels that are encrypted or would play without sound; a channel is listed only if its own security is clear."
+                },
+                "atsc3": {
+                  "type": "boolean"
+                },
+                "videoCodec": {
+                  "type": "string"
+                },
+                "audioCodec": {
+                  "type": "string"
+                },
+                "noRecord": {
+                  "type": "string",
+                  "description": "Why it may not be recorded (BIM-137)."
+                },
+                "program": {
+                  "type": "integer"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "epgId": {
+                  "type": "string"
+                },
+                "guideShift": {
+                  "type": "integer",
+                  "minimum": -1440,
+                  "maximum": 1440,
+                  "description": "Minutes the playlist says to move this channel's guide by. Omitted when 0."
+                },
+                "catchupDays": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Days of archive the source keeps (BIM-129)."
+                },
+                "health": {
+                  "enum": [
+                    "ok",
+                    "failing",
+                    ""
+                  ]
+                },
+                "healthMsg": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "examples": [
+        {
+          "request": {},
+          "response": {
+            "channels": [
+              {
+                "id": 1,
+                "tunerId": 1,
+                "tunerName": "Antenna",
+                "driver": "dvb",
+                "sourceId": "1",
+                "number": "5.1",
+                "name": "Channel One",
+                "security": "clear",
+                "enabled": true,
+                "catchupDays": 0,
+                "health": "ok"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "open",
+      "summary": "Opens a channel or a stretch of its archive within its tuner limit. route is its MPEG-TS route, read only by the host (source feature tv.tuner). Refusals: encrypted, busy, not-found, no-archive…",
+      "request": {
+        "type": "object",
+        "required": [
+          "channel"
+        ],
+        "properties": {
+          "channel": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "archiveStart": {
+            "type": "integer",
+            "description": "Unix seconds. 0 means live."
+          },
+          "archiveEnd": {
+            "type": "integer"
+          },
+          "backups": {
+            "type": "array",
+            "maxItems": 16,
+            "uniqueItems": true,
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "Channels merged into this one, tried in order when it won't open."
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "required": [
+          "slot",
+          "channel",
+          "route"
+        ],
+        "properties": {
+          "slot": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "integer"
+          },
+          "route": {
+            "type": "string",
+            "pattern": "^/[^?#]*$",
+            "maxLength": 512,
+            "description": "The stream's route under the providing module, such as /stream/<slot>: no query and no \"..\"; marked x-witty-auth host, so only the host transcoder reads it (source feature tv.tuner). Never a device or provider address."
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "Inspected on opening and found clear."
+          },
+          "recheck": {
+            "type": "boolean",
+            "description": "It can change while it plays: ask recheck."
+          },
+          "home": {
+            "type": "boolean",
+            "description": "It may lead to the home network. False for a playlist from the internet (BIM-142)."
+          }
+        }
+      },
+      "examples": [
+        {
+          "request": {
+            "channel": 999999,
+            "backups": [
+              7
+            ]
+          },
+          "problem": {
+            "status": 404
+          }
+        }
+      ]
+    },
+    {
+      "name": "release",
+      "summary": "Lets the tuner slot go. Calling it again does no harm.",
+      "request": {
+        "type": "object",
+        "required": [
+          "slot"
+        ],
+        "properties": {
+          "slot": {
+            "type": "string"
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "const": true
+          }
+        }
+      },
+      "examples": [
+        {
+          "request": {
+            "slot": "s1"
+          },
+          "response": {
+            "ok": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "recheck",
+      "summary": "Looks again at a playing stream that can change (BIM-131). why is non-empty once it turned encrypted. next is seconds until it is worth asking again (0: the caller's default, 10 s).",
+      "request": {
+        "type": "object",
+        "required": [
+          "slot"
+        ],
+        "properties": {
+          "slot": {
+            "type": "string"
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "why": {
+            "type": "string"
+          },
+          "next": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "examples": [
+        {
+          "request": {
+            "slot": "no-such-slot"
+          },
+          "problem": {
+            "status": 404
+          }
+        }
+      ]
+    },
+    {
+      "name": "note",
+      "summary": "What the host's guard saw a channel's stream show, so the channel's security and health stay true (BIM-132, BIM-138).",
+      "request": {
+        "type": "object",
+        "required": [
+          "channel"
+        ],
+        "properties": {
+          "channel": {
+            "type": "integer"
+          },
+          "encrypted": {
+            "type": "string"
+          },
+          "clear": {
+            "type": "boolean"
+          }
+        }
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "const": true
+          }
+        }
+      },
+      "examples": [
+        {
+          "request": {
+            "channel": 1,
+            "clear": true
+          },
+          "response": {
+            "ok": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "status",
+      "summary": "Tuners in use and free, for each source.",
+      "request": {
+        "type": "object",
+        "properties": {}
+      },
+      "response": {
+        "type": "object",
+        "properties": {
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "sourceId",
+                "tuners",
+                "inUse"
+              ],
+              "properties": {
+                "sourceId": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "tuners": {
+                  "type": "integer"
+                },
+                "inUse": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      },
+      "examples": [
+        {
+          "request": {},
+          "response": {
+            "sources": [
+              {
+                "sourceId": "1",
+                "name": "Antenna",
+                "tuners": 2,
+                "inUse": 1
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "type": "channels-changed",
+      "summary": "Channels were added, removed or changed: read them again.",
+      "data": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    }
+  ]
+}

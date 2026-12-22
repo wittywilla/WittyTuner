@@ -550,6 +550,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "faketuner"
+version = "0.10.0-alpha"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "witty",
+ "witty-host",
+ "witty-manifest",
+ "wittytuner-core",
+]
+
+[[package]]
 name = "fancy-regex"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1,0 +1,41 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Fake tuner", "version": "1.0.0" },
+  "paths": {
+    "/stream/{slot}": {
+      "get": {
+        "operationId": "fakeStream",
+        "summary": "An opened channel's made-up MPEG-TS. Only the host reads it.",
+        "x-witty-auth": "host",
+        "parameters": [{ "name": "slot", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "MPEG-TS.", "content": { "video/mp2t": { "schema": { "$ref": "#/components/schemas/Stream" } } } },
+          "404": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    }
+  },
+  "components": {
+    "responses": {
+      "Problem": {
+        "description": "What went wrong.",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      }
+    },
+    "schemas": {
+      "Stream": { "type": "string", "format": "binary", "description": "MPEG-TS." },
+      "Problem": {
+        "type": "object",
+        "required": ["title", "status", "code"],
+        "properties": {
+          "type": { "type": "string" },
+          "title": { "type": "string" },
+          "status": { "type": "integer" },
+          "detail": { "type": "string" },
+          "code": { "type": "string" },
+          "fix": { "type": "string" }
+        }
+      }
+    }
+  }
+}

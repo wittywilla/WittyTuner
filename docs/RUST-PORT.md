@@ -44,7 +44,7 @@ minutes, which reads only the sources due (default every 12 hours).
 | TUN-007 change tuner | done | `passwords_are_masked_and_a_masked_one_keeps_the_stored`. |
 | TUN-008 remove tuner | done | `deleting_a_tuner_forgets_its_guide`. |
 | TUN-009 refresh | done | `a_changed_channel_id_keeps_its_record_and_a_vanished_one_is_kept_hidden`. Overrides are WittyTV's. |
-| TUN-010 scan | partial | start/progress/finish proven (`a_scan_reports_progress_and_ends`); real DVB, SAT>IP and network scans need hardware. |
+| TUN-010 scan | partial | start/progress/finish proven (`a_scan_reports_progress_and_ends`); the DVB and BDA scan runs against a made-up card (`dvb/tests.rs`); real DVB, BDA, SAT>IP and network scans need hardware. |
 | TUN-011 scan progress | done | `a_scan_reports_progress_and_ends`. |
 | TUN-012 test a channel | done | `check.rs`: 8 seconds are read, the guard looks at them and FFprobe says what they hold. `testing_a_channel_says_what_arrived` tests a live HLS channel with the real FFmpeg, and one that is off the air. |
 | TUN-013 list channels | done | `a_tuner_is_added_and_its_channels_answer_the_contract`. |
@@ -135,7 +135,14 @@ Features the Go module never had. One line each, with the tests that prove them.
 ## Windows
 
 Built with `ring` only; `cargo check --target x86_64-pc-windows-msvc` is the check. The `dvb` and `v4l2` drivers are
-Linux only; capture cards and network tuners are the Windows kinds. Not yet run on a Windows machine.
+Linux only; capture cards, network tuners and digital tuner cards (`bda`) are the Windows kinds. The workspace
+compiles on Windows; it has not been run there, and no tuner card has been tried. The symbol rate is given to
+the card's driver in thousands, which Microsoft's pages and existing programs disagree on: check it with a card.
+
+## Fake tuner
+
+`crates/faketuner` is a `tv.tuner` module for tests of whoever watches through it (RT4-178 to 183). Its folder is
+`crates/faketuner/module`. Releases build only the `wittytuner` program, so it is never packaged.
 
 ## Unproven (needs real hardware or services)
 
