@@ -11,7 +11,7 @@ repository.workspace = true
 [dependencies]
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt"] }
-witty = { git = "https://github.com/wittywilla/WittyModule", rev = "1a48f7a96185fcec5dd194e1b4852981763abf12" }
+witty = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "1a48f7a96185fcec5dd194e1b4852981763abf12" }
 wittytuner-core = { path = "../wittytuner-core" }
 
 [dev-dependencies]
@@ -19,8 +19,8 @@ bytes = "1.12.2"
 futures-util = "0.3.34"
 tempfile = "3.27.0"
 tokio = { version = "1", features = ["rt-multi-thread"] }
-witty-host = { git = "https://github.com/wittywilla/WittyModule", rev = "1a48f7a96185fcec5dd194e1b4852981763abf12" }
-witty-manifest = { git = "https://github.com/wittywilla/WittyModule", rev = "1a48f7a96185fcec5dd194e1b4852981763abf12" }
+witty-host = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "1a48f7a96185fcec5dd194e1b4852981763abf12" }
+witty-manifest = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "1a48f7a96185fcec5dd194e1b4852981763abf12" }
 
 [lints]
 workspace = true
