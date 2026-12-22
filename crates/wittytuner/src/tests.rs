@@ -922,10 +922,7 @@ async fn a_page_cannot_name_a_file_outside_the_allowed_folders() {
 #[tokio::test]
 async fn an_archive_longer_than_a_day_is_refused_and_a_check_lists_each_channel() {
     let r = rig();
-    let list = r.file(
-        "archive.m3u",
-        "#EXTM3U\n#EXTINF:-1 catchup=\"shift\" catchup-days=\"5\",Kept\nhttp://192.0.2.10/kept.ts\n",
-    );
+    let list = r.file("archive.m3u", "#EXTM3U\n#EXTINF:-1 catchup=\"shift\" catchup-days=\"5\",Kept\nhttp://192.0.2.10/kept.ts\n");
     let options = BTreeMap::from([("playlist".to_string(), list)]);
     let tuner = r.m.create("iptv", "Archive", options, true, 0).await.unwrap().id;
     let id = r.m.channel_rows(tuner).unwrap()[0].view.id;

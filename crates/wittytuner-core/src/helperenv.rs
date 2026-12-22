@@ -79,6 +79,10 @@ pub fn client(home: bool, timeout: Option<Duration>, redirect_by_hand: bool) -> 
     let mut b = reqwest::Client::builder()
         .dns_resolver(Arc::new(Filter { home }))
         .connect_timeout(CONNECT_TIMEOUT)
+        // Some providers refuse a request that names no program.
+        .user_agent("WittyMediaServer")
+        // A proxy from the environment would connect for us, past the address checks here.
+        .no_proxy()
         .pool_max_idle_per_host(2)
         .redirect(if redirect_by_hand { Policy::none() } else { redirects(home) });
     if let Some(t) = timeout {

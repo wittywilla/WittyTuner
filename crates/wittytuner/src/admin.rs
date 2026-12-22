@@ -8,8 +8,8 @@
 use crate::{
     manager::{ChannelRow, Manager, TunerView},
     sources::{
-        CMD_HEALTH, CMD_HEALTH_STOP, CMD_REFRESH, CMD_SCAN, CMD_SHOW_ALL, CMD_TEST, PAGE_FILTER, PAGE_SETUP, PAGE_SETUP_CHANNELS, PAGE_SETUP_DETAILS,
-        PAGE_SETUP_DONE, PAGE_SETUP_GUIDE, PAGE_SETUP_TRY, PAGE_TUNER, Row, command, edit_row, escape, row,
+        CMD_HEALTH, CMD_HEALTH_STOP, CMD_REFRESH, CMD_SCAN, CMD_SHOW_ALL, CMD_TEST, PAGE_FILTER, PAGE_SETUP, PAGE_SETUP_CHANNELS,
+        PAGE_SETUP_DETAILS, PAGE_SETUP_DONE, PAGE_SETUP_GUIDE, PAGE_SETUP_TRY, PAGE_TUNER, Row, command, edit_row, escape, row,
     },
 };
 use serde_json::json;
@@ -534,7 +534,12 @@ impl Manager {
     pub fn guide_form_rows(&self) -> Vec<Row> {
         let mut name = row("name", "Name", "What you will call it", "settings");
         name.insert("control".into(), json!({ "type": "field", "name": "name", "value": "" }));
-        let mut place = row("place", "Address or file", "A web address, or a file in this module's \"files\" folder on the server. XMLTV, plain or gzipped.", "guide");
+        let mut place = row(
+            "place",
+            "Address or file",
+            "A web address, or a file in this module's \"files\" folder on the server. XMLTV, plain or gzipped.",
+            "guide",
+        );
         place.insert("control".into(), json!({ "type": "field", "name": "place", "value": "", "required": true }));
         vec![name, place]
     }

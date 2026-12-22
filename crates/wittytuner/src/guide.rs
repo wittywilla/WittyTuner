@@ -302,9 +302,15 @@ impl Manager {
         if !lock(&self.fetching).insert(id) {
             return Ok(g.programmes);
         }
+        let task = self.host.task_start("Updating the TV guide").await;
         let r =
             tokio::time::timeout(MAX_TIME, self.push_guide(&g)).await.unwrap_or_else(|_| Err(Fail::bad("the guide took too long to read")));
         lock(&self.fetching).remove(&id);
+        let said = match &r {
+            Ok(n) => format!("{n} programmes"),
+            Err(e) => e.words(),
+        };
+        self.host.task_end(task, r.is_ok(), &said).await;
         let (msg, n) = match &r {
             Ok(n) => (String::new(), *n),
             Err(Fail::Unreachable) => ("the guide's address could not be reached: check it, and that the computer it's on is on".into(), 0),
@@ -422,11 +428,11 @@ impl Manager {
         {
             return Ok(i.clone());
         }
-        // Without WittyTV's guide there is nothing to match to: that is an empty guide, not a fault.
-        let list = self.host.guide_ids().await.unwrap_or_else(|e| {
+        // Not kept when it fails, so the next ask tries again.
+        let list = self.host.guide_ids().await.map_err(|e| {
             tracing::debug!(topic = "guide", "the guide's channels couldn't be read: {e}");
-            Vec::new()
-        });
+            Fail::bad("the server's guide couldn't be read: check that WittyTV is installed and on")
+        })?;
         let entries = list
             .iter()
             .map(|g| Entry {

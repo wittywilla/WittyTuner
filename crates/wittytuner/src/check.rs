@@ -19,7 +19,10 @@ use std::{
 };
 use tokio::io::AsyncWriteExt;
 use witty::module::CheckResult;
-use wittytuner_core::error::{ENCRYPTED_EXPLAIN, Error, refusal_message};
+use wittytuner_core::{
+    Programs, SystemPrograms,
+    error::{ENCRYPTED_EXPLAIN, Error, refusal_message},
+};
 
 /// Where encrypted channels are explained: a page of this module.
 pub const HELP_PAGE: &str = "/page/wittytuner-encrypted";
@@ -199,6 +202,8 @@ pub struct TestResult {
 
 /// How long the first of a stream is waited for: a stream that has to be read through FFmpeg is slow to start.
 const FIRST: Duration = Duration::from_secs(30);
+/// How long a source is given to say what it has.
+const ANSWER: Duration = Duration::from_secs(45);
 const LISTEN: Duration = Duration::from_secs(8);
 const MAX_KEPT: u64 = 4 << 20;
 const PROBE_TIME: Duration = Duration::from_secs(15);
@@ -224,7 +229,13 @@ impl Manager {
     pub async fn check(&self, driver: &str, name: &str, options: &BTreeMap<String, String>) -> Result<CheckInfo, (Fail, bool)> {
         let name = if name.trim().is_empty() { "New source" } else { name.trim() };
         let s = self.make_source(driver, name, options).await.map_err(|f| (f, true))?;
-        let list = s.channels().await.map_err(|e| (Fail::of(&e), false));
+        let list = match tokio::time::timeout(ANSWER, s.channels()).await {
+            Ok(r) => r.map_err(|e| (Fail::of(&e), false)),
+            Err(_) => Err((
+                Fail::bad("nothing answered in time: check that it's switched on and on the same network as this server, then try again"),
+                true,
+            )),
+        };
         let info = s.info();
         let _ = s.close().await;
         let list = list?;
@@ -367,7 +378,7 @@ impl Manager {
                         "Something arrived, but it couldn't be examined in time. Try again.",
                     ));
                     res.stages = stages(Some("decode"), false);
-                        return Ok(res);
+                    return Ok(res);
                 }
                 Err(_) => {}
             }
@@ -388,8 +399,15 @@ impl Manager {
     pub fn doctor(&self) -> CheckResult {
         let mut worst: Vec<String> = Vec::new();
         let mut all_failed = false;
-        for t in self.tuners() {
-            let Some(h) = self.health_of(t.id) else { continue };
+        for t in self.tuners().into_iter().filter(|t| t.enabled) {
+            // A check run since the module started, else what was kept from earlier ones: it may have been
+            // stopped for idleness in between.
+            let h = self.health_of(t.id).unwrap_or_else(|| {
+                let rows = self.channel_rows(t.id).unwrap_or_default();
+                let of = |state: &str| rows.iter().filter(|c| c.view.enabled && c.view.health == state).count();
+                let (ok, failing) = (of("ok"), of("failing"));
+                crate::health::HealthState { done: ok + failing, ok, failing, ..Default::default() }
+            });
             if h.done == 0 || h.failing == 0 {
                 continue;
             }
@@ -402,7 +420,7 @@ impl Manager {
         CheckResult {
             ok: false,
             detail: Some(format!("{}{}", worst.join("; "), if all_failed { ". At least one tuner has no working channel" } else { "" })),
-            fix: Some("Check the source's address and login, or whether your subscription has ended. Those channels won't play until the source answers again.".into()),
+            fix: Some("Check the source's address and login, or whether your subscription has ended. Those channels won't play until the source answers again; where a channel has a backup, the backup plays instead. The log lines under Tuners say what failed.".into()),
         }
     }
 }
@@ -433,7 +451,8 @@ mod stage_tests {
 
 /// What FFprobe finds in a file: the picture and the sound, in a few words. `Err(true)` when it took too long.
 async fn probe_file(ffprobe: &str, file: &std::path::Path) -> Result<(String, String), bool> {
-    let mut cmd = tokio::process::Command::new(ffprobe);
+    // The same way drivers start programs, which opens no console window on Windows.
+    let mut cmd = SystemPrograms::default().command(ffprobe, &[]);
     cmd.args(["-v", "error", "-hide_banner", "-i"]).arg(file).args(["-show_streams", "-of", "json"]).kill_on_drop(true);
     cmd.stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     let out = tokio::time::timeout(PROBE_TIME, cmd.output()).await.map_err(|_| true)?.map_err(|_| false)?;

@@ -223,6 +223,33 @@ impl Upstream {
         self.end(Ending::Eof, true);
     }
 
+    /// Closes it if nobody is watching, so its tuner is free for what is asked now rather than after the grace.
+    pub(crate) fn close_if_idle(self: &Arc<Self>) -> bool {
+        let (task, held, reader) = {
+            let mut st = lock(&self.state);
+            if st.closed || st.viewers > 0 {
+                return false;
+            }
+            st.closed = true;
+            (st.task.take(), st.held.take(), st.reader.take())
+        };
+        if let Some(t) = task {
+            t.abort();
+        }
+        drop((held, reader));
+        self.forget();
+        true
+    }
+
+    fn forget(self: &Arc<Self>) {
+        if let Some(map) = self.map.upgrade() {
+            let mut m = lock(&map);
+            if m.get(&self.channel).is_some_and(|u| Arc::ptr_eq(u, self)) {
+                m.remove(&self.channel);
+            }
+        }
+    }
+
     fn end(self: &Arc<Self>, how: Ending, abort: bool) {
         let (task, held, reader) = {
             let mut st = lock(&self.state);
@@ -239,12 +266,7 @@ impl Upstream {
             t.abort();
         }
         drop((held, reader));
-        if let Some(map) = self.map.upgrade() {
-            let mut m = lock(&map);
-            if m.get(&self.channel).is_some_and(|u| Arc::ptr_eq(u, self)) {
-                m.remove(&self.channel);
-            }
-        }
+        self.forget();
     }
 
     /// Some bytes have come from the source: it works.

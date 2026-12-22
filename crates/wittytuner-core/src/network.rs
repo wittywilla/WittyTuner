@@ -152,7 +152,18 @@ impl LineupEntry {
 }
 
 /// GETs a JSON document (at most 16 MiB).
-pub(crate) async fn get_json<T: serde::de::DeserializeOwned>(client: &reqwest::Client, addr: &str) -> Result<T> {
+pub(crate) fn drop_nulls(v: &mut serde_json::Value) {
+    match v {
+        serde_json::Value::Object(o) => {
+            o.retain(|_, x| !x.is_null());
+            o.values_mut().for_each(drop_nulls);
+        }
+        serde_json::Value::Array(a) => a.iter_mut().for_each(drop_nulls),
+        _ => {}
+    }
+}
+
+async fn get_json<T: serde::de::DeserializeOwned>(client: &reqwest::Client, addr: &str) -> Result<T> {
     let res = client.get(addr).send().await.map_err(|e| Error::msg(http_err(&e)))?;
     if !res.status().is_success() {
         return Err(Error::msg(format!("the device answered {}", status_line(res.status()))));
@@ -168,8 +179,12 @@ pub(crate) async fn get_json<T: serde::de::DeserializeOwned>(client: &reqwest::C
         }
     }
     // Like Go's decoder, what follows the first document is not read.
-    match serde_json::Deserializer::from_slice(&body).into_iter::<T>().next() {
-        Some(Ok(v)) => Ok(v),
+    match serde_json::Deserializer::from_slice(&body).into_iter::<serde_json::Value>().next() {
+        // A `null` field means the same as a field that isn't there.
+        Some(Ok(mut v)) => {
+            drop_nulls(&mut v);
+            serde_json::from_value(v).map_err(Error::msg)
+        }
         Some(Err(e)) => Err(Error::msg(e)),
         None => Err(Error::msg("EOF")),
     }
@@ -665,7 +680,18 @@ pub async fn discover_with_options(env: &Env, opts: &DiscoverOptions) -> Vec<Fou
         }
         let deadline = Instant::now() + Duration::from_millis(1500);
         let mut buf = [0u8; 2048];
-        while let Ok(Ok((n, from))) = tokio::time::timeout_at(deadline, conn.recv_from(&mut buf)).await {
+        // Windows reports an earlier packet nobody took as an error on the next read, which says nothing about
+        // the answers still to come.
+        let mut faults = 0;
+        loop {
+            let (n, from) = match tokio::time::timeout_at(deadline, conn.recv_from(&mut buf)).await {
+                Ok(Ok(got)) => got,
+                Ok(Err(_)) if faults < 64 => {
+                    faults += 1;
+                    continue;
+                }
+                _ => break,
+            };
             if let Some(rep) = parse_hdhr_reply(&buf[..n])
                 && lan_host(&from.ip().to_string())
             {
@@ -820,7 +846,16 @@ pub(crate) async fn ssdp_search(st: &str, wait: Duration, listen: SocketAddr) ->
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     let mut buf = [0u8; 4096];
-    while let Ok(Ok((n, from))) = tokio::time::timeout_at(deadline, conn.recv_from(&mut buf)).await {
+    let mut faults = 0;
+    loop {
+        let (n, from) = match tokio::time::timeout_at(deadline, conn.recv_from(&mut buf)).await {
+            Ok(Ok(got)) => got,
+            Ok(Err(_)) if faults < 64 => {
+                faults += 1;
+                continue;
+            }
+            _ => break,
+        };
         let loc = ssdp_location(&buf[..n]);
         if loc.is_empty() || seen.contains(&loc) {
             continue;

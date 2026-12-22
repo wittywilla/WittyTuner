@@ -80,7 +80,12 @@ impl Fail {
             Fail::NotFound => "not found".into(),
             Fail::Busy => "every tuner of this device is in use".into(),
             Fail::Encrypted(why) if why.is_empty() => wittytuner_core::error::ENCRYPTED_EXPLAIN.into(),
-            Fail::Encrypted(why) => format!("{} ({}).", wittytuner_core::error::ENCRYPTED_LABEL, public_text(why)),
+            // The whole explanation, so nobody takes it for a fault in their setup.
+            Fail::Encrypted(why) => format!(
+                "{}. The broadcaster protects this channel ({}). WittyMediaServer does not decrypt or bypass protected broadcasts, so it can't be played or recorded. Nothing is wrong with your setup.",
+                wittytuner_core::error::ENCRYPTED_LABEL,
+                public_text(why)
+            ),
             Fail::NoArchive => "that isn't in this channel's archive".into(),
             Fail::Unreachable => "the stream could not be reached".into(),
             Fail::Bad(s) => s.clone(),

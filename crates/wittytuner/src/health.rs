@@ -63,7 +63,8 @@ pub async fn read_some(reader: &mut ByteStream, need: usize) -> Result<usize, St
         match reader.next().await {
             Some(Ok(b)) => got += b.len(),
             Some(Err(e)) => return Err(format!("the stream stopped at once: {}", crate::fail::public_text(&e.to_string()))),
-            None => return if got == 0 { Err("the stream ended at once".into()) } else { Ok(got) },
+            None if got == 0 => return Err("the stream ended at once".into()),
+            None => return Err("the stream ended almost at once".into()),
         }
     }
     Ok(got)
