@@ -72,6 +72,8 @@ pub const PAGE_SETUP_TRY: &str = "wittytuner-setup-try";
 pub const PAGE_SETUP_GUIDE: &str = "wittytuner-setup-guide";
 /// The setup's last step.
 pub const PAGE_SETUP_DONE: &str = "wittytuner-setup-done";
+/// WittyTV's guide.
+pub const TV_GUIDE: &str = "/tv";
 /// The page that changes a tuner's settings.
 pub const PAGE_EDIT: &str = "wittytuner-edit";
 /// What dish switches, shared cables and motors need.
@@ -199,7 +201,16 @@ impl Manager {
             SETUP_TUNERS => self.setup_tuner_rows().await,
             SETUP_CHANNELS => self.setup_channel_rows(param(req, "tuner").parse().unwrap_or(0)),
             SETUP_TRY => self.setup_try_rows(param(req, "tuner").parse().unwrap_or(0)).await,
-            SETUP_NAV => self.setup_nav_rows(param(req, "tuner").parse().unwrap_or(0), &param(req, "step")),
+            SETUP_NAV => {
+                let mut rows = self.setup_nav_rows(param(req, "tuner").parse().unwrap_or(0), &param(req, "step"));
+                // The last step ends at the guide, where there is one: WittyTV, which keeps it, answers.
+                if param(req, "step") == "done" && !rows.is_empty() && self.guide_index().await.is_ok() {
+                    let mut r = row("watch", "Watch TV", "The TV guide, with the channels you just set up", "tv");
+                    r.insert("route".into(), json!(TV_GUIDE));
+                    rows.insert(0, r);
+                }
+                rows
+            }
             GUIDE_FORM => self.guide_form_rows(),
             TUNERS => {
                 let kinds = self.kinds().await;

@@ -24,6 +24,8 @@ pub(crate) struct Fake {
     pub(crate) ids: Mutex<Vec<GuideId>>,
     pub(crate) puts: Mutex<Vec<(String, u32, bool, String)>>,
     pub(crate) forgotten: Mutex<Vec<String>>,
+    /// No module keeps a guide.
+    pub(crate) no_guide: Mutex<bool>,
     pub(crate) changed: Mutex<u32>,
     pub(crate) demo: bool,
     pub(crate) tools: Tools,
@@ -32,6 +34,9 @@ pub(crate) struct Fake {
 #[async_trait]
 impl Host for Fake {
     async fn guide_ids(&self) -> Result<Vec<GuideId>, String> {
+        if *self.no_guide.lock().unwrap() {
+            return Err("no module provides that feature".into());
+        }
         Ok(self.ids.lock().unwrap().clone())
     }
     async fn guide_put(&self, source: &str, part: u32, last: bool, xmltv: &str) -> Result<PutAnswer, String> {
@@ -748,10 +753,22 @@ async fn the_setup_wizard_steps_from_the_kind_to_the_end() {
     assert_eq!(route("try", "back").await, Some(go("wittytuner-setup-channels")));
     assert_eq!(route("guide", "next").await, Some(go("wittytuner-setup-done")));
     assert_eq!(route("done", "next").await, None);
+    assert_eq!(route("done", "watch").await.as_deref(), Some("/tv"), "the last step ends at the guide");
+    assert_eq!(route("guide", "watch").await, None);
     assert_eq!(route("done", "back").await, Some(go("wittytuner-setup-guide")));
     // The guide step's form.
     let rows = rows_of(&r, sources::GUIDE_FORM, &req(&[])).await;
     assert_eq!(rows.iter().map(|x| x["control"]["name"].as_str().unwrap()).collect::<Vec<_>>(), ["name", "place"]);
+}
+
+/// Without WittyTV there is no guide to go to, and the last step says nothing of one.
+#[tokio::test]
+async fn the_last_step_names_no_guide_without_wittytv() {
+    let r = rig();
+    *r.host.no_guide.lock().unwrap() = true;
+    let id = r.tuner().await;
+    let rows = rows_of(&r, sources::SETUP_NAV, &req(&[("tuner", json!(id)), ("step", json!("done"))])).await;
+    assert_eq!(rows.iter().map(|x| x["id"].as_str().unwrap()).collect::<Vec<_>>(), ["back"]);
 }
 
 /// The icons the SDUI 9 catalogue has (schemas/sdui/9/catalogue/icons.json).
