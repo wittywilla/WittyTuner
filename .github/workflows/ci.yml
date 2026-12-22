@@ -1,12 +1,13 @@
 # Made by witty new, and kept the same by witty workflows. What it does is in the reusable workflow
 # it calls: formatting, clippy, tests, witty check --strict and witty test on Linux, macOS and
-# Windows, and on a pull request whether the version was raised.
+# Windows, and on a pull request whether the version was raised. A push to testing starts nothing: run it
+# from the Actions tab there. A release runs the same checks itself.
 name: ci
 on:
   push:
     branches: [main]
   pull_request:
-    branches-ignore: [testing]
+    branches: [main, alpha]
   workflow_dispatch:
 
 permissions: {}
@@ -21,5 +22,4 @@ jobs:
       contents: read
     uses: wittywilla/WittyMediaSDK/.github/workflows/module-ci.yml@34772969b8f5627f186ce9a20e5abcaf39593c90
     with:
-      # The tests play live streams with it.
       linux-packages: ffmpeg
