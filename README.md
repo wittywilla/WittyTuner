@@ -58,7 +58,7 @@ An admin adds it from the module store inside WittyMediaServer: **Settings → M
 
 - FFmpeg, which comes with the server.
 - A tuner or an IPTV playlist.
-- [WittyModule](https://github.com/wittywilla/WittyModule) 0.6.0, which is how a server talks to it, built in.
+- [WittyModule](https://github.com/wittywilla/WittyMediaSDK) 0.6.0, which is how a server talks to it, built in.
 
 It asks the server for four permissions: network, running programs, devices, and a data folder of its own for its database. It's written in Go with no cgo.
 
