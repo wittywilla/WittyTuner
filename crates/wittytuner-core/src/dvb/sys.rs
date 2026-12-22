@@ -128,6 +128,44 @@ pub(super) fn has_lock(fe: &File) -> bool {
     call(fe, IOC_READ, b'o', 69, &mut status).is_ok() && status & HAS_LOCK != 0
 }
 
+/// The kernel's `struct dvb_diseqc_master_cmd`: up to six bytes and how many of them count.
+#[repr(C)]
+struct DiseqcMasterCmd {
+    msg: [u8; 6],
+    msg_len: u8,
+}
+
+/// Calls a frontend request that takes a number by value.
+fn call_value(fe: &File, nr: u8, value: u32) -> io::Result<()> {
+    let req = ioc(IOC_NONE, b'o', nr, 0);
+    // SAFETY: the three requests this is used for (FE_DISEQC_SEND_BURST, FE_SET_TONE, FE_SET_VOLTAGE) take
+    // their argument by value, so the kernel dereferences nothing. The descriptor is owned by `fe`.
+    let r = unsafe { libc::ioctl(fe.as_raw_fd(), req as libc::Ioctl, libc::c_ulong::from(value)) };
+    if r < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+}
+
+/// Sends a DiSEqC message (FE_DISEQC_SEND_MASTER_CMD).
+pub(super) fn send_diseqc(fe: &File, message: &[u8]) -> io::Result<()> {
+    let mut c = DiseqcMasterCmd { msg: [0; 6], msg_len: message.len() as u8 };
+    c.msg.get_mut(..message.len()).ok_or(io::ErrorKind::InvalidInput)?.copy_from_slice(message);
+    call(fe, IOC_WRITE, b'o', 63, &mut c)
+}
+
+/// Sends tone burst B or A (FE_DISEQC_SEND_BURST).
+pub(super) fn send_burst(fe: &File, b: bool) -> io::Result<()> {
+    call_value(fe, 65, u32::from(b))
+}
+
+/// Turns the continuous 22 kHz tone on or off (FE_SET_TONE).
+pub(super) fn set_tone(fe: &File, on: bool) -> io::Result<()> {
+    call_value(fe, 66, if on { val::TONE_ON } else { val::TONE_OFF })
+}
+
+/// Chooses 18 V or 13 V (FE_SET_VOLTAGE).
+pub(super) fn set_voltage(fe: &File, high: bool) -> io::Result<()> {
+    call_value(fe, 67, if high { val::VOLTAGE_18 } else { val::VOLTAGE_13 })
+}
+
 /// Asks the demux for a bigger buffer, so a busy machine does not drop packets (DMX_SET_BUFFER_SIZE).
 pub(super) fn set_demux_buffer(dmx: &File, bytes: usize) {
     let req = ioc(IOC_NONE, b'o', 45, 0);
@@ -189,6 +227,8 @@ mod tests {
         assert_eq!(ioc(IOC_READ | IOC_WRITE, b'V', 39, 4), 0xc004_5627);
         assert_eq!(ioc(IOC_WRITE, b'V', 57, size_of::<V4l2Frequency>()), 0x402c_5639);
         assert_eq!(size_of::<V4l2Frequency>(), 44);
+        assert_eq!(ioc(IOC_WRITE, b'o', 63, size_of::<DiseqcMasterCmd>()), 0x4007_6f3f);
+        assert_eq!((ioc(IOC_NONE, b'o', 65, 0), ioc(IOC_NONE, b'o', 66, 0), ioc(IOC_NONE, b'o', 67, 0)), (0x6f41, 0x6f42, 0x6f43));
         assert_eq!(size_of::<DtvProperty>(), 4 + 12 + 56 + 4 - if size_of::<usize>() == 4 { 4 } else { 0 });
     }
 }

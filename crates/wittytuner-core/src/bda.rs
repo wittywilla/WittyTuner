@@ -10,9 +10,10 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 
-#[cfg(windows)]
-use crate::dvb::lnb_settings;
-use crate::dvb::{Frontend, TuneError, Tuning, band_plan, needs_transponders, open_program, plan_of, scan_plan};
+use crate::dish::{self, Dish, Feed};
+use crate::dvb::{
+    Frontend, TuneError, Tuning, band_plan, check_dish, is_satellite, needs_transponders, open_program, plan_of, scan_plan, with_dish,
+};
 use crate::error::{Error, Result};
 use crate::tuner::{ByteStream, Channel, Config, Driver, Env, Field, Found, Info, ProgressFn, ScanOptions, Source, Stream};
 
@@ -31,18 +32,18 @@ pub fn drivers() -> Vec<Driver> {
             "bda",
             "Windows digital tuner (DVB-T/T2/C/S/S2, ATSC, cable)",
             "untested",
-            "Tuner cards and USB sticks on this Windows machine, through the card's own Windows driver. Built from Microsoft's documentation and not yet tried with a real card. Satellite dish switches (DiSEqC) are not done yet.",
+            "Tuner cards and USB sticks on this Windows machine, through the card's own Windows driver. Built from Microsoft's documentation and not yet tried with a real card. Dish switches (DiSEqC), shared cables (Unicable, JESS) and dish motors work only with cards whose Windows driver has Microsoft's standard way of sending dish commands; a card that lacks it says so when it tunes.",
             vec![
                 Field::new("device", "Tuner", "text").help("Search finds these. Empty is the first tuner Windows lists."),
                 Field::new("system", "Broadcast system", "select").required().default_value("atsc").options(&SYSTEMS),
                 Field::new("bandwidth", "Bandwidth (MHz)", "select").default_value("8").options(&["6", "7", "8"]).help("DVB-T and DVB-T2."),
-                Field::new("transponders", "Satellite and cable transponders", "textarea").help(
-                    "DVB-S and DVB-C only, one per line: frequency in kHz, polarisation (h or v, satellite), symbol rate in symbols per second. No lists are included.",
+                Field::new("transponders", "Satellite and cable transponders", "textarea").example("11362000 h 22000000").help(
+                    "One per line: kHz, h or v, symbol rate, then the dish input if there are several. For cable: kHz, then symbol rate. The rate is in symbols per second. No lists are included.",
                 ),
-                Field::new("lnbLow", "LNB low frequency (kHz)", "number").default_value("9750000").help("Satellite only."),
-                Field::new("lnbHigh", "LNB high frequency (kHz)", "number").default_value("10600000").help("Satellite only."),
-                Field::new("lnbSwitch", "LNB switch frequency (kHz)", "number").default_value("11700000").help("Satellite only."),
-            ],
+            ]
+            .into_iter()
+            .chain(dish::fields())
+            .collect(),
             |c, _| {
                 if !SYSTEMS.contains(&c.opt("system")) {
                     return Err(Error::msg("unknown broadcast system"));
@@ -50,6 +51,7 @@ pub fn drivers() -> Vec<Driver> {
                 if c.opt("device").len() > 1000 || c.opt("device").contains(['\r', '\n', '\0']) {
                     return Err(Error::msg("that tuner name cannot be used"));
                 }
+                check_dish(&c)?;
                 Ok(Box::new(Bda { cfg: c }))
             },
         )
@@ -61,6 +63,13 @@ pub fn drivers() -> Vec<Driver> {
 /// A tuner of this Windows machine.
 pub struct Bda {
     cfg: Config,
+}
+
+impl Bda {
+    /// What the dish needs, for a satellite tuning.
+    fn feed(&self, t: &Tuning) -> Result<Option<Feed>> {
+        if is_satellite(&t.system) { Dish::of(&self.cfg)?.feed(t).map(Some) } else { Ok(None) }
+    }
 }
 
 /// The modulations to try for a tuning, the one that is known or likeliest first. Windows' drivers have no
@@ -93,7 +102,7 @@ fn us_channel(system: &str, frequency: i64) -> Option<i64> {
 
 /// A tuning's frequency in kHz, as BDA takes it. Satellite ones are kept in kHz already.
 fn khz(t: &Tuning) -> i64 {
-    if matches!(t.system.as_str(), "dvbs" | "dvbs2") { t.frequency } else { t.frequency / 1000 }
+    if is_satellite(&t.system) { t.frequency } else { t.frequency / 1000 }
 }
 
 /// Whether a tuning is one a card could be asked for.
@@ -111,19 +120,38 @@ fn check(t: &Tuning) -> Result<()> {
     Ok(())
 }
 
+/// The LNB Windows is told of when several receivers share one cable. The LNB does the tuning then, and the
+/// card only ever sees the user band: this turns that into a carrier Windows takes off again, in the low band
+/// whatever the user band is.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+const SHARED_LNB: (i64, i64, i64) = (9_750_000, 9_750_000, 12_700_000);
+
+/// What Windows is asked for: the LNB, and the tuning as the card must see it.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn as_windows_sees(t: &Tuning, feed: Option<&Feed>, lnb: (i64, i64, i64)) -> ((i64, i64, i64), Tuning) {
+    match feed {
+        Some(f) if f.shared => (SHARED_LNB, Tuning { frequency: SHARED_LNB.0 + f.khz, pol: "v".into(), ..t.clone() }),
+        _ => (lnb, t.clone()),
+    }
+}
+
 #[async_trait]
 impl Frontend for Bda {
     #[cfg(windows)]
     async fn open_tuned(&self, t: &Tuning, wait: Duration) -> std::result::Result<(ByteStream, Tuning), TuneError> {
         check(t)?;
-        win::open_tuned(win::Ask { device: self.cfg.opt("device").trim().into(), lnb: lnb_settings(&self.cfg), tries: tries(t), wait })
-            .await
+        let feed = self.feed(t)?;
+        let (lnb, seen) = as_windows_sees(t, feed.as_ref(), dish::lnb_settings(&self.cfg));
+        let device = self.cfg.opt("device").trim().to_owned();
+        let (stream, got) = win::open_tuned(win::Ask { device, lnb, tries: tries(&seen), wait, feed }).await?;
+        // Kept as it was asked for: what the card saw is another receiver's business on a shared cable.
+        Ok((stream, Tuning { modulation: got.modulation, ..t.clone() }))
     }
 
     #[cfg(not(windows))]
     async fn open_tuned(&self, t: &Tuning, _wait: Duration) -> std::result::Result<(ByteStream, Tuning), TuneError> {
         check(t)?;
-        let _ = tries(t);
+        let _ = (tries(t), self.feed(t)?);
         Err(Error::msg("these tuner cards are read through Windows").into())
     }
 }
@@ -135,7 +163,7 @@ impl Source for Bda {
             driver: "bda".into(),
             name: self.cfg.name.clone(),
             max_streams: 1,
-            detail: format!("Windows tuner, {}", self.cfg.opt("system")),
+            detail: with_dish(format!("Windows tuner, {}", self.cfg.opt("system")), &self.cfg),
             ..Default::default()
         }
     }
@@ -146,7 +174,7 @@ impl Source for Bda {
     }
 
     async fn scan(&self, _o: ScanOptions, progress: ProgressFn<'_>) -> Result<Vec<Channel>> {
-        scan_plan(self, &plan_of(&self.cfg)?, progress).await
+        scan_plan(self, &plan_of(&self.cfg)?, &Dish::of(&self.cfg)?, progress).await
     }
 
     async fn open(&self, ch: &Channel) -> Result<Stream> {

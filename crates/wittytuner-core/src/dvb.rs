@@ -12,6 +12,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use regex::Regex;
 
+use crate::dish::{self, Dish};
 use crate::error::{EncryptedError, Error, Result};
 use crate::mpegts::ProgramFilter;
 use crate::network::first_non_empty;
@@ -35,7 +36,7 @@ pub fn drivers() -> Vec<Driver> {
             "dvb",
             "Linux DVB (DVB-T/T2/C/S/S2, ATSC, ISDB-T)",
             "untested",
-            "Tuner cards and USB sticks on this Linux machine. Built from the kernel's documentation and not yet tried with real hardware. Satellite dish switches (DiSEqC) are not done yet.",
+            "Tuner cards and USB sticks on this Linux machine. Built from the kernel's documentation and not yet tried with real hardware, dish switches (DiSEqC), shared cables (Unicable, JESS) and dish motors included.",
             vec![
                 Field::new("adapter", "Adapter", "number").default_value("0").help("0 for /dev/dvb/adapter0."),
                 Field::new("system", "Broadcast system", "select")
@@ -45,13 +46,13 @@ pub fn drivers() -> Vec<Driver> {
                 Field::new("bandwidth", "Bandwidth (MHz)", "select").default_value("8").options(&["6", "7", "8"]).help("DVB-T and DVB-T2."),
                 Field::new("channelsConf", "Channels file (dvbv5 or zap format)", "textarea")
                     .help("Optional: paste the output of dvbv5-scan instead of scanning here."),
-                Field::new("transponders", "Satellite and cable transponders", "textarea").help(
-                    "DVB-S and DVB-C only, one per line: frequency in kHz, polarisation (h or v, satellite), symbol rate in symbols per second. No lists are included.",
+                Field::new("transponders", "Satellite and cable transponders", "textarea").example("11362000 h 22000000").help(
+                    "One per line: kHz, h or v, symbol rate, then the dish input if there are several. For cable: kHz, then symbol rate. The rate is in symbols per second. No lists are included.",
                 ),
-                Field::new("lnbLow", "LNB low frequency (kHz)", "number").default_value("9750000").help("Satellite only."),
-                Field::new("lnbHigh", "LNB high frequency (kHz)", "number").default_value("10600000").help("Satellite only."),
-                Field::new("lnbSwitch", "LNB switch frequency (kHz)", "number").default_value("11700000").help("Satellite only."),
-            ],
+            ]
+            .into_iter()
+            .chain(dish::fields())
+            .collect(),
             |c, e| {
                 let a: i64 = first_non_empty(&[c.opt("adapter"), "0"])
                     .parse()
@@ -62,6 +63,7 @@ pub fn drivers() -> Vec<Driver> {
                 if band_plan(sys, 0).is_none() && !needs_transponders(sys) {
                     return Err(Error::msg("unknown broadcast system"));
                 }
+                check_dish(&c)?;
                 Ok(Box::new(Dvb { cfg: c, env: e, adapter: a }))
             },
         )
@@ -72,7 +74,7 @@ pub fn drivers() -> Vec<Driver> {
 
 /// Whether a system is scanned from the owner's own list rather than a band plan.
 pub fn needs_transponders(system: &str) -> bool {
-    matches!(system, "dvbs" | "dvbs2" | "dvbc")
+    is_satellite(system) || system == "dvbc"
 }
 
 /// What a channel needs to be found again. Frequency is in Hz; for satellite, kHz as broadcasters publish
@@ -91,12 +93,27 @@ pub struct Tuning {
     pub pol: String,
     /// Modulation, where the band plan says.
     pub modulation: String,
+    /// The dish switch's input or motor's position, for satellite. "" without a switch.
+    pub input: String,
 }
 
 impl Tuning {
     /// How a tuning is kept with a channel.
     pub fn locator(&self, program: i64) -> String {
-        format!("{}:{}:{}:{}:{}:{}:{}", self.system, self.frequency, self.bandwidth, self.symbol_rate, self.pol, self.modulation, program)
+        let Tuning { system, frequency, bandwidth, symbol_rate, pol, modulation, input } = self;
+        let mut s = format!("{system}:{frequency}:{bandwidth}:{symbol_rate}:{pol}:{modulation}:{program}");
+        if !input.is_empty() {
+            s.push(':');
+            s.push_str(input);
+        }
+        s
+    }
+
+    /// A channel's id on this multiplex. One satellite frequency can carry two multiplexes, told apart by
+    /// polarisation, and two satellites can use the same one, told apart by the dish's input.
+    fn channel_id(&self, program: impl std::fmt::Display) -> String {
+        let at = if self.input.is_empty() { "" } else { "@" };
+        format!("{}{}{at}{}-{program}", self.frequency, self.pol, self.input)
     }
 }
 
@@ -104,7 +121,7 @@ impl Tuning {
 pub fn parse_locator(s: &str) -> Result<(Tuning, i64)> {
     let bad = || Error::msg("bad tuning");
     let p: Vec<&str> = s.split(':').collect();
-    if p.len() != 7 {
+    if !(7..=8).contains(&p.len()) {
         return Err(bad());
     }
     let n = |x: &str| x.parse::<i64>().map_err(|_| bad());
@@ -116,6 +133,7 @@ pub fn parse_locator(s: &str) -> Result<(Tuning, i64)> {
             symbol_rate: n(p[3])?,
             pol: p[4].into(),
             modulation: p[5].into(),
+            input: p.get(7).copied().unwrap_or_default().into(),
         },
         n(p[6])?,
     ))
@@ -172,8 +190,8 @@ fn rf_plan(system: &str, modulation: &str, bw: i64, freqs: Vec<i64>) -> Vec<Tuni
         .collect()
 }
 
-/// Reads the owner's own list: "11362000 h 22000000".
-pub fn parse_transponders(system: &str, text: &str) -> Result<Vec<Tuning>> {
+/// Reads the owner's own list: "11362000 h 22000000", then the dish input or satellite if there are several.
+pub fn parse_transponders(system: &str, text: &str, dish: &Dish) -> Result<Vec<Tuning>> {
     let mut out = Vec::new();
     for line in text.split('\n') {
         let f: Vec<&str> = line.split_whitespace().collect();
@@ -194,6 +212,7 @@ pub fn parse_transponders(system: &str, text: &str) -> Result<Vec<Tuning>> {
                 return Err(Error::msg(format!("{line:?} needs a polarisation (h or v) and a symbol rate")));
             }
             t.pol = f[1].into();
+            t.input = dish.choose(&f[3..].join(" ")).map_err(|e| Error::msg(format!("{line:?}: {e}")))?;
             f[2]
         };
         t.symbol_rate = rate.parse().map_err(|_| Error::msg(format!("could not read the symbol rate in {line:?}")))?;
@@ -207,17 +226,17 @@ pub fn parse_transponders(system: &str, text: &str) -> Result<Vec<Tuning>> {
 
 static CONF_SECTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\[(.+)\]$").expect("a fixed pattern"));
 
-fn flush(system: &str, name: &str, cur: &mut Option<HashMap<String, String>>, out: &mut Vec<Channel>) {
-    if let Some(kv) = cur.take()
-        && let Some(c) = channel_from_conf(system, name, &kv)
-    {
-        out.push(c);
+fn flush(system: &str, dish: &Dish, name: &str, cur: &mut Option<HashMap<String, String>>, out: &mut Vec<Channel>) -> Result<()> {
+    if let Some(kv) = cur.take() {
+        out.extend(channel_from_conf(system, dish, name, &kv)?);
     }
+    Ok(())
 }
 
 /// Reads a file from dvbv5-scan (the [name] / key = value format) or the older colon-separated zap format.
-/// Encrypted entries are kept, marked, so people can see why they do not play.
-pub fn parse_channels_conf(system: &str, text: &str) -> Vec<Channel> {
+/// Encrypted entries are kept, marked, so people can see why they do not play. With a dish switch the file must
+/// say which input each satellite channel is on, in a way this dish has.
+pub fn parse_channels_conf(system: &str, text: &str, dish: &Dish) -> Result<Vec<Channel>> {
     let mut out: Vec<Channel> = Vec::new();
     let mut cur: Option<HashMap<String, String>> = None;
     let mut name = String::new();
@@ -227,7 +246,7 @@ pub fn parse_channels_conf(system: &str, text: &str) -> Vec<Channel> {
             continue;
         }
         if let Some(m) = CONF_SECTION.captures(line) {
-            flush(system, &name, &mut cur, &mut out);
+            flush(system, dish, &name, &mut cur, &mut out)?;
             name = m[1].to_string();
             cur = Some(HashMap::new());
             continue;
@@ -256,13 +275,13 @@ pub fn parse_channels_conf(system: &str, text: &str) -> Vec<Channel> {
             });
         }
     }
-    flush(system, &name, &mut cur, &mut out);
-    out
+    flush(system, dish, &name, &mut cur, &mut out)?;
+    Ok(out)
 }
 
-fn channel_from_conf(system: &str, name: &str, kv: &HashMap<String, String>) -> Option<Channel> {
+fn channel_from_conf(system: &str, dish: &Dish, name: &str, kv: &HashMap<String, String>) -> Result<Option<Channel>> {
     let get = |k: &str| kv.get(k).map(String::as_str).unwrap_or("");
-    let f: i64 = get("FREQUENCY").parse().ok().filter(|f| *f > 0)?;
+    let Some(f) = get("FREQUENCY").parse::<i64>().ok().filter(|f| *f > 0) else { return Ok(None) };
     let prog: i64 = get("SERVICE_ID").parse().unwrap_or(0);
     let mut t = Tuning {
         system: system.into(),
@@ -276,8 +295,17 @@ fn channel_from_conf(system: &str, name: &str, kv: &HashMap<String, String>) -> 
         "VERTICAL" => t.pol = "v".into(),
         _ => {}
     }
+    if dish.switched() && is_satellite(system) {
+        // The file counts the switch's inputs from 0.
+        let named = get("SAT_NUMBER").parse::<u32>().map(|n| n.saturating_add(1).to_string()).unwrap_or_default();
+        t.input = dish.choose(&named).map_err(|_| {
+            Error::msg(format!(
+                "the channels file doesn't say which dish input {name:?} is on, or names one this dish doesn't have: SAT_NUMBER is the input, counted from 0"
+            ))
+        })?;
+    }
     let mut c = Channel {
-        id: format!("{}-{}", get("FREQUENCY"), get("SERVICE_ID")),
+        id: if t.input.is_empty() { format!("{}-{}", get("FREQUENCY"), get("SERVICE_ID")) } else { t.channel_id(get("SERVICE_ID")) },
         name: name.into(),
         number: get("VCHANNEL").into(),
         program: prog,
@@ -290,7 +318,7 @@ fn channel_from_conf(system: &str, name: &str, kv: &HashMap<String, String>) -> 
             c.encrypted = "the channel file lists a conditional access system for it".into();
         }
     }
-    Some(c)
+    Ok(Some(c))
 }
 
 /// A DVB adapter.
@@ -330,7 +358,7 @@ impl Dvb {
 
     /// What a satellite tuner is told: the difference between the transponder and the LNB's oscillator.
     pub fn lnb(&self, t: &Tuning) -> (i64, bool) {
-        let (low, high, sw) = lnb_settings(&self.cfg);
+        let (low, high, sw) = dish::lnb_settings(&self.cfg);
         if t.frequency >= sw { (t.frequency - high, true) } else { (t.frequency - low, false) }
     }
 }
@@ -360,21 +388,37 @@ pub(crate) trait Frontend: Send + Sync {
 pub(crate) fn plan_of(cfg: &Config) -> Result<Vec<Tuning>> {
     let sys = cfg.opt("system");
     if needs_transponders(sys) {
-        return parse_transponders(sys, cfg.opt("transponders"));
+        return parse_transponders(sys, cfg.opt("transponders"), &Dish::of(cfg)?);
     }
     let bw: i64 = first_non_empty(&[cfg.opt("bandwidth"), "8"]).parse().unwrap_or(0);
     band_plan(sys, bw * 1_000_000).ok_or_else(|| Error::msg("unknown broadcast system"))
 }
 
-/// The LNB's low and high oscillators and where it switches between them, in kHz.
-pub(crate) fn lnb_settings(cfg: &Config) -> (i64, i64, i64) {
-    let num = |k: &str, def: i64| cfg.opt(k).parse::<i64>().ok().filter(|v| *v > 0).unwrap_or(def);
-    (num("lnbLow", 9_750_000), num("lnbHigh", 10_600_000), num("lnbSwitch", 11_700_000))
+/// What a tuner is, and how its dish is connected if that needs saying.
+pub(crate) fn with_dish(what: String, cfg: &Config) -> String {
+    match dish::words(cfg) {
+        "" => what,
+        dish => format!("{what}, {dish}"),
+    }
+}
+
+/// Whether a system is a satellite's.
+pub(crate) fn is_satellite(system: &str) -> bool {
+    matches!(system, "dvbs" | "dvbs2")
+}
+
+/// Refuses dish settings that can't be used, and transponders that name a satellite nobody listed, while the
+/// person is still looking at the form.
+pub(crate) fn check_dish(cfg: &Config) -> Result<()> {
+    if is_satellite(cfg.opt("system")) && Dish::of(cfg)?.switched() && !cfg.opt("transponders").trim().is_empty() {
+        plan_of(cfg)?;
+    }
+    Ok(())
 }
 
 /// A tuning's frequency in MHz (satellite ones are kept in kHz).
 pub(crate) fn mhz(t: &Tuning) -> f64 {
-    t.frequency as f64 / if matches!(t.system.as_str(), "dvbs" | "dvbs2") { 1e3 } else { 1e6 }
+    t.frequency as f64 / if is_satellite(&t.system) { 1e3 } else { 1e6 }
 }
 
 #[async_trait]
@@ -384,7 +428,7 @@ impl Source for Dvb {
             driver: "dvb".into(),
             name: self.cfg.name.clone(),
             max_streams: 1,
-            detail: format!("/dev/dvb/adapter{}, {}", self.adapter, self.cfg.opt("system")),
+            detail: with_dish(format!("/dev/dvb/adapter{}, {}", self.adapter, self.cfg.opt("system")), &self.cfg),
             ..Default::default()
         }
     }
@@ -394,11 +438,11 @@ impl Source for Dvb {
         if text.trim().is_empty() {
             return Ok(Vec::new());
         }
-        Ok(parse_channels_conf(self.cfg.opt("system"), text))
+        parse_channels_conf(self.cfg.opt("system"), text, &Dish::of(&self.cfg)?)
     }
 
     async fn scan(&self, _o: ScanOptions, progress: ProgressFn<'_>) -> Result<Vec<Channel>> {
-        scan_plan(self, &self.plan()?, progress).await
+        scan_plan(self, &self.plan()?, &Dish::of(&self.cfg)?, progress).await
     }
 
     async fn open(&self, ch: &Channel) -> Result<Stream> {
@@ -407,10 +451,14 @@ impl Source for Dvb {
 }
 
 /// Tries each frequency in the plan: lock, read what is there, move on.
-pub(crate) async fn scan_plan(card: &impl Frontend, plan: &[Tuning], progress: ProgressFn<'_>) -> Result<Vec<Channel>> {
+pub(crate) async fn scan_plan(card: &impl Frontend, plan: &[Tuning], dish: &Dish, progress: ProgressFn<'_>) -> Result<Vec<Channel>> {
     let mut out: Vec<Channel> = Vec::new();
     for (i, want) in plan.iter().enumerate() {
-        progress(Progress { percent: (i * 100 / plan.len()) as i64, found: out.len() as i64, message: format!("{:.1} MHz", mhz(want)) });
+        let mut message = format!("{:.1} MHz", mhz(want));
+        if !want.input.is_empty() {
+            message.push_str(&format!(", {}", dish.name_of(&want.input)));
+        }
+        progress(Progress { percent: (i * 100 / plan.len()) as i64, found: out.len() as i64, message });
         let (r, t) = match card.open_tuned(want, Duration::from_secs(3)).await {
             Ok(r) => r,
             Err(TuneError::NoLock(heard)) => {
@@ -424,8 +472,7 @@ pub(crate) async fn scan_plan(card: &impl Frontend, plan: &[Tuning], progress: P
                 continue;
             }
             out.push(Channel {
-                // One satellite frequency can carry two multiplexes, told apart by polarisation.
-                id: format!("{}{}-{}", t.frequency, t.pol, sv.program),
+                id: t.channel_id(sv.program),
                 number: sv.number(&(out.len() + 1).to_string()),
                 name: sv.name.clone(),
                 group: sv.provider.clone(),
@@ -492,6 +539,7 @@ mod linux {
 
     use super::sys::{self, cmd, delivery as dsys, prop, val};
     use super::*;
+    use crate::dish::{Feed, Gear, Step};
 
     /// A frontend and demux held open while the dvr is read.
     struct Held {
@@ -500,8 +548,56 @@ mod linux {
         _dmx: File,
     }
 
-    /// Turns a tuning into properties.
-    fn tune_props(t: &Tuning, lnb_freq: i64, high: bool, pol: &str) -> Result<Vec<sys::DtvProperty>> {
+    /// A frontend as the dish hears it, and how many messages it has sent.
+    struct Wire(File, usize);
+
+    impl Gear for Wire {
+        fn tone(&mut self, on: bool) -> Result<()> {
+            sys::set_tone(&self.0, on).map_err(|e| refused("the 22 kHz tone", &e))
+        }
+        fn high_voltage(&mut self, high: bool) -> Result<()> {
+            sys::set_voltage(&self.0, high).map_err(|e| refused("the dish's voltage", &e))
+        }
+        fn send(&mut self, message: &[u8]) -> Result<()> {
+            sys::send_diseqc(&self.0, message).map_err(|e| refused("dish switch commands (DiSEqC)", &e))?;
+            self.1 += 1;
+            Ok(())
+        }
+        fn burst(&mut self, b: bool) -> Result<()> {
+            match sys::send_burst(&self.0, b) {
+                // After a DiSEqC message the burst is an extra, and some drivers don't have it.
+                Err(e) if !unsupported(&e) => Err(refused("a tone burst", &e)),
+                Err(e) if self.1 == 0 => Err(refused("a tone burst", &e)),
+                _ => Ok(()),
+            }
+        }
+    }
+
+    fn unsupported(e: &std::io::Error) -> bool {
+        e.kind() == std::io::ErrorKind::Unsupported || matches!(e.raw_os_error(), Some(libc::ENOTTY | libc::ENOSYS | libc::EOPNOTSUPP))
+    }
+
+    fn refused(what: &str, e: &std::io::Error) -> Error {
+        if unsupported(e) {
+            Error::msg(format!("this tuner's Linux driver can't send {what}, so the dish can't be switched with it"))
+        } else {
+            Error::msg(format!("the tuner couldn't send {what}: {e}"))
+        }
+    }
+
+    /// Tells the dish something, off the async threads: the kernel holds each call until it is sent.
+    async fn speak(fe: File, steps: Vec<Step>) -> Result<File> {
+        tokio::task::spawn_blocking(move || {
+            let mut wire = Wire(fe, 0);
+            dish::tell(&steps, &mut wire)?;
+            Ok(wire.0)
+        })
+        .await
+        .map_err(|_| Error::msg("the tuner stopped"))?
+    }
+
+    /// Turns a tuning into properties. A satellite one comes with what the dish needs.
+    fn tune_props(t: &Tuning, feed: Option<&Feed>) -> Result<Vec<sys::DtvProperty>> {
         let mut p = vec![prop(cmd::CLEAR, 0)];
         let f = t.frequency as u32;
         match t.system.as_str() {
@@ -530,13 +626,14 @@ mod linux {
             ]),
             "dvbs" | "dvbs2" => {
                 let s = if t.system == "dvbs2" { dsys::DVBS2 } else { dsys::DVBS };
-                let v = if pol == "h" { val::VOLTAGE_18 } else { val::VOLTAGE_13 };
-                let tone = if high { val::TONE_ON } else { val::TONE_OFF };
+                let feed = feed.ok_or_else(|| Error::msg("bad tuning"))?;
+                let v = if feed.high_voltage { val::VOLTAGE_18 } else { val::VOLTAGE_13 };
+                let tone = if feed.tone { val::TONE_ON } else { val::TONE_OFF };
                 p.extend([
                     prop(cmd::DELIVERY_SYSTEM, s),
                     prop(cmd::VOLTAGE, v),
                     prop(cmd::TONE, tone),
-                    prop(cmd::FREQUENCY, lnb_freq as u32),
+                    prop(cmd::FREQUENCY, feed.khz as u32),
                     prop(cmd::SYMBOL_RATE, t.symbol_rate as u32),
                     prop(cmd::INNER_FEC, val::FEC_AUTO),
                 ]);
@@ -554,15 +651,29 @@ mod linux {
             Err(e) if e.kind() == std::io::ErrorKind::ResourceBusy => return Err(Error::Busy.into()),
             Err(e) => return Err(Error::msg(format!("the tuner could not be opened: {e}")).into()),
         };
-        let (freq, high) = d.lnb(t);
-        let mut props = tune_props(t, freq, high, &t.pol)?;
+        let feed = if is_satellite(&t.system) { Some(Dish::of(&d.cfg)?.feed(t)?) } else { None };
+        let mut fe = fe;
+        if let Some(f) = feed.as_ref().filter(|f| !f.steps.is_empty()) {
+            fe = speak(fe, f.steps.clone()).await?;
+            if let Some(aim) = &f.aim {
+                tokio::time::sleep(dish::turning(&format!("dvb{}", d.adapter), aim)).await;
+            }
+        }
+        let mut again = feed.as_ref().map(|f| f.again.clone()).filter(|s| !s.is_empty());
+        let mut props = tune_props(t, feed.as_ref())?;
         sys::set_props(&fe, &mut props).map_err(|e| Error::msg(format!("the tuner refused the tuning: {e}")))?;
         let deadline = tokio::time::Instant::now() + wait;
+        let repeat = tokio::time::Instant::now() + dish::patience();
         let mut locked = false;
         while tokio::time::Instant::now() < deadline {
             if sys::has_lock(&fe) {
                 locked = true;
                 break;
+            }
+            if tokio::time::Instant::now() >= repeat
+                && let Some(steps) = again.take()
+            {
+                fe = speak(fe, steps).await?;
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
