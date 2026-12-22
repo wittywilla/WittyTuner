@@ -21,7 +21,7 @@ jobs:
   build:
     permissions:
       contents: read
-    uses: wittywilla/WittyMediaSDK/.github/workflows/module-build.yml@34772969b8f5627f186ce9a20e5abcaf39593c90
+    uses: wittywilla/WittyMediaSDK/.github/workflows/module-build.yml@757b9e3b4da5c2e74aa0521a0e726f5793bb5886
     with:
       channel: ${{ inputs.channel }}
       build: ${{ fromJSON(inputs.build) }}
