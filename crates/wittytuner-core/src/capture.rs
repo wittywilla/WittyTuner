@@ -69,6 +69,18 @@ pub fn check_device_name(names: &[&str]) -> Result<()> {
     Ok(())
 }
 
+/// How a device's raw picture and sound become MPEG-TS, with encoders every FFmpeg has. An interlaced
+/// picture is deinterlaced here, so whoever plays it doesn't have to be told. No `-map`: with two inputs
+/// (a picture and a sound device) FFmpeg takes one of each.
+pub fn encode_args(interlaced: bool) -> Vec<String> {
+    let mut v: Vec<&str> = vec!["-c:v", "mpeg2video", "-pix_fmt", "yuv420p", "-b:v", "12M", "-maxrate", "15M", "-bufsize", "4M", "-g", "15"];
+    if interlaced {
+        v.extend(["-vf", "yadif"]);
+    }
+    v.extend(["-c:a", "mp2", "-b:a", "192k"]);
+    v.into_iter().map(String::from).collect()
+}
+
 /// A capture device: one picture, one channel.
 pub struct Capture {
     cfg: Config,
@@ -135,7 +147,8 @@ impl Source for Capture {
 
     async fn open(&self, _ch: &Channel) -> Result<Stream> {
         check_device_name(&[self.cfg.opt("video"), self.cfg.opt("audio")])?;
-        Ok(Stream::from_input(self.input()))
+        let interlaced = self.driver == "dshow" && crate::settings::on(self.cfg.opt("interlaced"));
+        Ok(Stream { encode: encode_args(interlaced), ..Stream::from_input(self.input()) })
     }
 }
 

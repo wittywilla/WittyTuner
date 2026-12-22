@@ -47,7 +47,7 @@ pub fn drivers() -> Vec<Driver> {
             .default_value("2")
             .help("How many channels it can show at once, as a real tuner box has a few."),
         Field::new("clips", "Folder of clips (optional)", "path")
-            .help("Video files in this folder on the server become channels of their own, played in a loop."),
+            .help("Video files in this folder (inside the module's \"files\" folder) become channels of their own, played in a loop."),
         Field::new("slowTune", "Slow tuning (seconds)", "number")
             .default_value("0")
             .help("Wait this long before a channel starts, as a weak signal does. For testing."),

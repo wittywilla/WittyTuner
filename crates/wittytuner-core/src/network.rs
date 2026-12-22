@@ -382,10 +382,15 @@ impl Source for NetTuner {
             #[serde(rename = "Found")]
             found: i64,
         }
+        // A device that never says it is done is not waited for without end.
+        let until = tokio::time::Instant::now() + SCAN_WAIT;
         loop {
+            if tokio::time::Instant::now() >= until {
+                return Err(Error::msg("the device's scan did not finish in time"));
+            }
             let st: Status = get_json(&self.env.http, &format!("{}/lineup_status.json", self.base)).await?;
             if st.scan_in_progress != 0 {
-                progress(Progress { percent: st.progress, found: st.found, message: String::new() });
+                progress(Progress { percent: st.progress.clamp(0, 100), found: st.found.max(0), message: String::new() });
             }
             if st.scan_in_progress == 0 {
                 // A device says nothing of progress once it's done: it's done.
@@ -450,6 +455,9 @@ impl Source for NetTuner {
 // --------------------------------------------------------------------------
 // Discovery
 // --------------------------------------------------------------------------
+
+/// How long a device's own scan is followed.
+const SCAN_WAIT: Duration = Duration::from_secs(20 * 60);
 
 const HDHR_PORT: u16 = 65001;
 pub(crate) const HDHR_DISCOVER_REQ: u16 = 0x0002;

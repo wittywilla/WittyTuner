@@ -43,7 +43,16 @@ fn v4l2_device_names_are_checked() {
         assert!(mk("/dev/video0/../x", "").is_err());
         assert!(mk("/etc/passwd", "").is_err());
         assert!(mk("/dev/video0", "-f lavfi").is_err());
+        assert!(mk("/dev/video0", "file:'/tmp/x',raw").is_err(), "no ALSA plugin that touches files");
+        assert!(mk("/dev/videox", "").is_err());
     } else {
         assert!(mk("/dev/video0", "").is_err(), "V4L2 is Linux only");
     }
+}
+
+#[tokio::test]
+async fn a_capture_card_is_encoded_and_deinterlaced_as_set() {
+    assert!(crate::capture::encode_args(true).join(" ").contains("-vf yadif"));
+    let plain = crate::capture::encode_args(false).join(" ");
+    assert!(plain.contains("-c:v mpeg2video") && !plain.contains("yadif") && !plain.contains("copy"));
 }

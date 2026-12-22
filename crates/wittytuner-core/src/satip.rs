@@ -186,6 +186,9 @@ impl Source for Satip {
             }
             return Ok(ch);
         }
+        if lines.len() > crate::dvb::MAX_TRANSPONDERS {
+            return Err(Error::msg("that is more transponders than one scan takes"));
+        }
         if self.env.ffmpeg().is_none() {
             return Err(Error::msg("FFmpeg is needed to scan"));
         }

@@ -34,17 +34,38 @@ pub fn drivers() -> Vec<Driver> {
             |c, e| {
                 let dev = c.opt("device");
                 let rest = dev.strip_prefix("/dev/video");
-                if rest.is_none_or(|r| r.contains(['/', '.'])) {
+                if rest.is_none_or(|r| r.is_empty() || r.len() > 4 || !r.bytes().all(|b| b.is_ascii_digit())) {
                     return Err(Error::msg("the video device looks like /dev/video0"));
                 }
-                if c.opt("audio").starts_with('-') {
+                if !alsa_name(c.opt("audio")) {
                     return Err(Error::msg("that audio device cannot be used"));
+                }
+                let lines = c.opt("channels").split('\n').map(str::trim).filter(|l| !l.is_empty());
+                for (i, line) in lines.enumerate() {
+                    if i >= MAX_CHANNELS {
+                        return Err(Error::msg("that is more analogue channels than a card has"));
+                    }
+                    frequency_line(line)?;
                 }
                 Ok(Box::new(V4l2 { cfg: c, _env: e }))
             },
         )
         .on(&["linux"]),
     ]
+}
+
+/// The most analogue channels one card lists.
+const MAX_CHANNELS: usize = 500;
+
+/// An ALSA device as cards are named (`hw:1,0`, `plughw:CARD=Device,DEV=0`, `default`). Some ALSA devices
+/// are plugins that read or write files, so nothing with a path or a quote in it is taken.
+fn alsa_name(n: &str) -> bool {
+    n.is_empty()
+        || (n.len() <= 100
+            && !n.starts_with('-')
+            && !n.starts_with("file")
+            && !n.starts_with("tee")
+            && n.bytes().all(|b| b.is_ascii_alphanumeric() || b"_,:=.-".contains(&b)))
 }
 
 /// A V4L2 card.
@@ -130,7 +151,8 @@ impl Source for V4l2 {
             .await
             .map_err(Error::msg)?
             .map_err(|e| Error::msg(format!("the card could not be set up: {e}")))?;
-        Ok(Stream::from_input(self.input()))
+        let interlaced = crate::settings::on(self.cfg.opt("interlaced"));
+        Ok(Stream { encode: crate::capture::encode_args(interlaced), ..Stream::from_input(self.input()) })
     }
 }
 

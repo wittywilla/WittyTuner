@@ -38,7 +38,7 @@ use crate::{
     error::{EncryptedError, Error, Result, SCRAMBLED_REASON},
     helperenv::{check_reach, client},
     hls::{hls_key_protection, parse_hls_attrs, playlist_lines},
-    iptv::relay,
+    iptv::{relay, relay_as},
     mpegts::{self, Guard, PACKET_SIZE, parse_packet},
     noaddress::reqwest_text,
     tuner::{ByteStream, Env, Stream},
@@ -196,7 +196,12 @@ pub async fn transport(env: &Env, mut st: Stream, home: bool, refused: impl FnOn
     };
     let input = gate.as_ref().map_or_else(|| st.input.clone(), |g| g.args(&st.input));
     let input: Vec<&str> = input.iter().map(String::as_str).collect();
-    let mut out = relay(env, &input).await?;
+    let mut out = if st.encode.is_empty() {
+        relay(env, &input).await?
+    } else {
+        let output: Vec<&str> = st.encode.iter().map(String::as_str).collect();
+        relay_as(env, &input, &output).await?
+    };
     if let (Some(gate), Some(inner)) = (gate, out.reader.take()) {
         let stopped = Box::pin(gate.shared.stopped.clone().cancelled_owned());
         out.reader = Some(Box::pin(Gated { inner: Some(inner), gate, stopped }));
