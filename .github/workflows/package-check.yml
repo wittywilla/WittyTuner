@@ -39,7 +39,7 @@ jobs:
       - name: A C compiler for musl
         if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends musl-tools
-      - uses: wittywilla/WittyMediaSDK@e48d1cde868efb1f58cd8716af1c4ef21b1561c6
+      - uses: wittywilla/WittyMediaSDK@7941de8bd058140ad179b49237d2faf63f1659a2
         with:
           strict: "true"
           pack: "true"
