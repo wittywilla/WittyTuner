@@ -29,13 +29,15 @@ async fn starts() {
         let admin = people().into_iter().find(|p| p.admin).expect("an administrator");
         let r = Request::get(CALL).body(Default::default()).expect("a request");
         let a = h.request(Some(&admin), r).await.map_err(|e| format!("GET {CALL}: {e}"))?;
-        Ok::<_, String>(a.status())
+        let status = a.status();
+        let body = axum::body::to_bytes(a.into_body(), 1 << 20).await.map_err(|e| format!("GET {CALL}: {e}"))?;
+        Ok::<_, String>((status, String::from_utf8_lossy(&body).chars().take(100).collect::<String>()))
     })
     .await;
     let log: Vec<String> = h.record().since(0).iter().filter_map(|e| e.data["text"].as_str().map(str::to_owned)).collect();
     h.stop().await;
     match done {
-        Ok(Ok(status)) if status.is_success() => println!("answered: GET {CALL} {status}; stopped"),
+        Ok(Ok((status, body))) if status.is_success() => println!("answered: GET {CALL} {status} {body}"),
         other => panic!("{other:?}\n{}", log.join("\n")),
     }
 }
