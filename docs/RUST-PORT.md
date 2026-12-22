@@ -36,7 +36,3 @@ The server doesn't say whether a request came from its own machine, so a path ty
 ## Windows
 
 Built with `ring` only. The `dvb` and `v4l2` drivers are Linux only; capture cards, network tuners and digital tuner cards (`bda`) are the Windows kinds. The symbol rate is given to the card's driver in thousands, which Microsoft's pages and existing programs disagree on: check it with a card.
-
-## For the second SDK pin
-
-Nothing here waits for it: only the pins in `crates/wittytuner/Cargo.toml` and `crates/faketuner/Cargo.toml` move.
