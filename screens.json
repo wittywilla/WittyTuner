@@ -74,6 +74,26 @@
       ]
     },
     {
+      "type": "wittytuner.editForm",
+      "label": "Change a tuner",
+      "description": "The name and settings of a tuner as they are now, as controls for a Form whose command is wittytuner:tuner.update.",
+      "icon": "tv",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "params": [
+        {
+          "name": "tuner",
+          "type": "ref",
+          "label": "Tuner",
+          "help": "The tuner's ID.",
+          "required": true
+        }
+      ]
+    },
+    {
       "type": "wittytuner.tuner",
       "label": "A tuner",
       "description": "One tuner: how it is, then what can be done: read its channels, scan, check them, remove it.",
@@ -361,6 +381,23 @@
       "op": "wittytuner:tuner.add",
       "label": "Add the tuner",
       "description": "Tuners: adds a tuner of one kind (item: the kind), with its name and settings as options.<key>.",
+      "params": [
+        {
+          "name": "name",
+          "type": "string",
+          "label": "Name"
+        },
+        {
+          "name": "options",
+          "type": "object",
+          "label": "Settings"
+        }
+      ]
+    },
+    {
+      "op": "wittytuner:tuner.update",
+      "label": "Save the tuner's settings",
+      "description": "Tuners: changes a tuner's name and settings (item: its ID), sent as options.<key>. What isn't sent stays as it was.",
       "params": [
         {
           "name": "name",
@@ -738,6 +775,112 @@
               }
             }
           ]
+        }
+      ]
+    },
+    {
+      "id": "wittytuner-edit",
+      "kind": "custom",
+      "title": "Settings of {name}",
+      "icon": "settings",
+      "scope": "wittytuner",
+      "description": "The form that changes one tuner. Opened with ?item=<its id>&name=<its name>.",
+      "sections": [
+        {
+          "id": "owner-only",
+          "component": "Notice",
+          "props": {
+            "text": "Tuners are set up by the server's owner.",
+            "tone": "info"
+          },
+          "when": {
+            "admin": false
+          }
+        },
+        {
+          "id": "form",
+          "component": "Form",
+          "props": {
+            "title": "Settings",
+            "op": "wittytuner:tuner.update",
+            "item": "$item",
+            "submitLabel": "Save"
+          },
+          "when": {
+            "admin": true
+          },
+          "children": [
+            {
+              "id": "rows",
+              "component": "List",
+              "source": {
+                "type": "wittytuner.editForm",
+                "tuner": "$item"
+              }
+            }
+          ]
+        },
+        {
+          "id": "after",
+          "component": "Text",
+          "props": {
+            "text": "Changed how a satellite dish is connected, or its transponders? Scan for channels again afterwards, from the tuner's page."
+          },
+          "when": {
+            "admin": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "wittytuner-dish",
+      "kind": "custom",
+      "title": "Satellite dish connections",
+      "icon": "info",
+      "scope": "wittytuner",
+      "description": "What to fill in for dish switches, one cable for several receivers, and dish motors.",
+      "sections": [
+        {
+          "id": "none",
+          "component": "Text",
+          "props": {
+            "text": "No switch: one cable from an LNB on one satellite straight to the tuner. Choose \"no switch\" and leave the rest empty."
+          }
+        },
+        {
+          "id": "switch",
+          "component": "Text",
+          "props": {
+            "text": "Dish switch: one box with a cable to each LNB. A switch with up to 4 inputs is DiSEqC 1.0, one with up to 16 is DiSEqC 1.1, and very old ones with two inputs use a tone burst. List what each input holds, one per line: the input, then a name you choose, such as \"1 19.2E\" and \"2 13E\". Inputs count from 1; if yours has letters, A is 1. For a 16-way switch with 4-way switches write both inputs with a dot between, such as \"5.2 28.2E\"."
+          }
+        },
+        {
+          "id": "transponders",
+          "component": "Text",
+          "props": {
+            "text": "Transponders: end each line with the input or the name it is on, such as \"11362000 h 22000000 19.2E\". With only one satellite listed you can leave it out."
+          }
+        },
+        {
+          "id": "shared",
+          "component": "Text",
+          "props": {
+            "text": "One cable for several receivers: the LNB or switch says Unicable, SCR, EN 50494, JESS, dCSS or EN 50607. Every receiver on the cable, this tuner included, needs a user band no other one uses. The label on the LNB lists them: fill in the number and the frequency beside it, such as 1 and 1210 MHz. If the label starts at 0, add one to the number. Unicable has 8 user bands and 2 dishes, JESS 32 user bands and 64 satellites."
+          }
+        },
+        {
+          "id": "motor",
+          "component": "Text",
+          "props": {
+            "text": "Dish motor: with stored positions (DiSEqC 1.2) the number is the position the motor already has in its memory. With USALS write the satellite's place in the sky as the input, such as 19.2E or 0.8W, and fill in where the dish is. Changing satellite waits until the dish has turned. A motor behind a switch isn't supported."
+          }
+        },
+        {
+          "id": "driver",
+          "component": "Text",
+          "props": {
+            "text": "Not every tuner can do this: on Windows it depends on the card's driver. When a driver can't switch the dish, the scan says so."
+          }
         }
       ]
     },

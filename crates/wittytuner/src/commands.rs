@@ -11,9 +11,10 @@ use std::{collections::BTreeMap, sync::Arc};
 use witty::{Answer, Cx, Problem, module::CommandRequest};
 
 /// The names a page's commands have, as the module registers them.
-pub const NAMES: [&str; 14] = [
+pub const NAMES: [&str; 15] = [
     "found.add",
     "tuner.add",
+    "tuner.update",
     "tuner.showAll",
     "tuner.test",
     "tuner.remove",
@@ -72,6 +73,16 @@ pub(crate) fn options(q: &CommandRequest) -> BTreeMap<String, String> {
     o
 }
 
+/// What was wrong with a tuner's form and what might help, as the check says it, so the form stays open.
+fn wrong(driver: &str, name: &str, f: Fail) -> Result<Answer, Problem> {
+    if !matches!(f, Fail::Bad(_)) || name.trim().is_empty() {
+        return Err(f.into());
+    }
+    let p = crate::check::check_problem(driver, &f, true);
+    let said = if p.hint.is_empty() { p.message } else { format!("{} {}", p.message, p.hint) };
+    Ok(errors("name", &said))
+}
+
 async fn changed(a: &Arc<Manager>) {
     a.host.channels_changed().await;
 }
@@ -92,13 +103,19 @@ pub async fn run(cx: Cx, name: &'static str, q: CommandRequest) -> Result<Answer
             let max = q.params.get("maxStreams").and_then(Value::as_i64).unwrap_or(0);
             match a.create(&driver, &tuner_name, options(&q), enabled, max).await {
                 Ok(_) => Ok(done_and_close("Tuner added")),
-                // A form says what was wrong and what might help, as the check does, not only that it failed.
-                Err(f @ Fail::Bad(_)) if !tuner_name.trim().is_empty() => {
-                    let p = crate::check::check_problem(&driver, &f, true);
-                    let said = if p.hint.is_empty() { p.message } else { format!("{} {}", p.message, p.hint) };
-                    Ok(errors("name", &said))
-                }
-                Err(f) => Err(f.into()),
+                Err(f) => wrong(&driver, &tuner_name, f),
+            }
+        }
+        "tuner.update" => {
+            let tuner = id(&q)?;
+            let cur = a.tuner_rec(tuner)?;
+            let name = text(&q, "name");
+            // What the form doesn't show it doesn't send, and that stays as it was.
+            let mut o = cur.options.clone();
+            o.extend(options(&q));
+            match a.update(tuner, Some(&name), Some(o), None, None).await {
+                Ok(_) => Ok(done_and_close("Settings saved")),
+                Err(f) => wrong(&cur.driver, &cur.name, f),
             }
         }
         "tuner.showAll" => {

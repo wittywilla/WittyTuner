@@ -42,6 +42,7 @@ minutes, which reads only the sources due (default every 12 hours).
 | TUN-005 add tuner | done | `passwords_are_masked_and_a_masked_one_keeps_the_stored`; `POST /tuners` and `POST /tuners/new/{driver}` (the form). |
 | TUN-006 check settings | done | `a_source_that_cannot_be_read_says_what_kind_of_problem_it_is`. |
 | TUN-007 change tuner | done | `passwords_are_masked_and_a_masked_one_keeps_the_stored`. |
+| Change a tuner on its page | built, untested | Page `wittytuner-edit`, source `wittytuner.editForm`, command `wittytuner:tuner.update`; `a_tuners_form_shows_what_is_set`. |
 | TUN-008 remove tuner | done | `deleting_a_tuner_forgets_its_guide`. |
 | TUN-009 refresh | done | `a_changed_channel_id_keeps_its_record_and_a_vanished_one_is_kept_hidden`. Overrides are WittyTV's. |
 | TUN-010 scan | partial | start/progress/finish proven (`a_scan_reports_progress_and_ends`); the DVB and BDA scan runs against a made-up card (`dvb/tests.rs`); real DVB, BDA, SAT>IP and network scans need hardware. |

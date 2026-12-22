@@ -33,12 +33,12 @@ A driver lists channels and opens one, as raw MPEG-TS or as options for FFmpeg.
 | `network` | HDHomeRun-style network tuner boxes | All | Against a stand-in device, not real hardware |
 | `backend` | TV servers over open protocols: an HTTP API with M3U and XMLTV, or SVDRP | All | Against stand-in servers, not a real one |
 | `satip` | SAT>IP servers | All | Protocol tests, not real hardware |
-| `dvb` | Linux DVB-T/T2, DVB-C, DVB-S/S2, ATSC, ClearQAM, ISDB-T, with band scans and `channels.conf` import | Linux | Parsers and band plans, not real hardware. No DiSEqC yet |
+| `dvb` | Linux DVB-T/T2, DVB-C, DVB-S/S2, ATSC, ClearQAM, ISDB-T, with band scans, `channels.conf` import, dish switches (DiSEqC), one cable for several receivers (Unicable, JESS) and dish motors | Linux | Parsers, band plans, and dish switch and shared cable messages, not real hardware |
 | `v4l2` | Analogue tuner and capture cards | Linux | Argument tests, not real hardware |
 | `dshow` | Capture cards through DirectShow | Windows | Listing tested, not with a card |
 | `avfoundation` | Capture devices | macOS | Parser tests only |
 | `command` | Your own program writing MPEG-TS. Off unless the server is started with `WMS_TUNER_COMMANDS=1` | All | Automated tests with a test program |
-| `bda` | Digital tuners (DVB-T/T2/C/S/S2, ATSC, cable) through BDA | Windows | Untested: no real card has been tried |
+| `bda` | Digital tuners (DVB-T/T2/C/S/S2, ATSC, cable) through BDA, with dish switches, shared cables and motors where the card's driver can send DiSEqC | Windows | Untested: no real card has been tried |
 
 It also reads guide data from broadcasts (DVB EIT and ATSC PSIP) and from XMLTV files, and matches channels to the guide by id, name, call sign and number with a confidence score (package `match`); the rest are listed for review in Settings.
 
