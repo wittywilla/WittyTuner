@@ -16,6 +16,7 @@ temporary folder); nothing plays sound, touches a real tuner or a media folder, 
 - TUN-010, scans: the DVB and BDA scans run only against a made-up card. Real DVB, BDA, SAT>IP and network scans need hardware.
 - TUN-033, the stream route: no read test against a host yet, as `witty-host` is not a dependency of this crate.
 - Change a tuner on its page (`wittytuner-edit`, `tuner.update`): built, untested.
+- Capture cards (V4L2, DirectShow, AVFoundation) are encoded to MPEG-2 and MP2 by FFmpeg, deinterlaced when the tuner says so: built, untried with a card.
 - Channel editing, renumbering, merging and logo choice are WittyTV's. They are not built here.
 - Unproven: DVB, SAT>IP and network tuner scans and streams from real devices, and the host's own read of the stream route.
 - Windows: the crate has not been run on Windows, and no tuner card has been tried.
@@ -25,9 +26,12 @@ temporary folder); nothing plays sound, touches a real tuner or a media folder, 
 - `tv.tuner` `open` has no field for an FFmpeg input, so every stream is copied to MPEG-TS first (needs FFmpeg).
 - `backups` is a boolean in the contract. This module accepts a list of channel ids and tries them in order; `true` alone names none.
 - The emit type must match `^[a-z][a-z0-9-]{0,63}$`, so the event is `channels-changed`, not `channelsChanged`.
-- The catalogue's `setup.skip` and `setup.done` are still marked pending: the pages offer them, and a server that doesn't serve them yet answers 501.
 - SDUI 9 has no `Answer` with `replace`/`go` yet, so the wizard is one page per step.
 - A guide source of the owner's own is a source id of its own, not tied to a tuner.
+
+## Files
+
+The server doesn't say whether a request came from its own machine, so a path typed into a page (a playlist, a guide file, the demo's clips) is read only from the module's `files` folder, or from folders named in `WMS_TUNER_FILES` where the module runs (`files.rs`). An app without a server names its folders with `Manager::allow_folders`.
 
 ## Windows
 

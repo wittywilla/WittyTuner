@@ -99,6 +99,8 @@ pub const CMD_REFRESH: &str = "wittytuner:tuner.refresh";
 pub const CMD_SCAN: &str = "wittytuner:tuner.scan";
 /// Checks the channels.
 pub const CMD_HEALTH: &str = "wittytuner:tuner.health";
+/// Stops a check, keeping what it found.
+pub const CMD_HEALTH_STOP: &str = "wittytuner:tuner.healthStop";
 /// Shows or hides a channel.
 pub const CMD_CHANNEL: &str = "wittytuner:channel.enabled";
 /// Adds a guide source.
@@ -387,12 +389,7 @@ impl Manager {
             rows.push(r);
         }
         match self.health_of(id) {
-            Some(h) if h.running => rows.push(row(
-                "health",
-                &format!("Checking channels: {} of {}", h.done, h.total),
-                &format!("{} working, {} failing", h.ok, h.failing),
-                "history",
-            )),
+            Some(h) if h.running => rows.extend(crate::admin::checking_rows(&sid, &h)),
             h => {
                 let sub = h.map(|h| format!("Last check: {} working, {} failing", h.ok, h.failing)).unwrap_or_default();
                 let mut r = row("healthbtn", "Check every channel", &sub, "check");
@@ -487,7 +484,7 @@ pub(crate) fn form(d: &Driver, name: &str, now: &BTreeMap<String, String>) -> Ve
                 let options: Vec<Value> = f.options.iter().enumerate().map(|(i, o)| json!({"value": o, "label": label(i, o)})).collect();
                 json!({ "type": "select", "value": value, "options": options })
             }
-            "toggle" => json!({ "type": "switch", "value": value == "true" }),
+            "toggle" => json!({ "type": "switch", "value": wittytuner_core::settings::on(value) }),
             "password" => json!({ "type": "secret", "hasValue": !value.is_empty() }),
             "textarea" => json!({ "type": "field", "value": value, "multiline": true }),
             _ => json!({ "type": "field", "value": value }),

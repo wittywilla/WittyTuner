@@ -11,7 +11,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use witty::{Answer, Cx, Problem, module::CommandRequest};
 
 /// The names a page's commands have, as the module registers them.
-pub const NAMES: [&str; 15] = [
+pub const NAMES: [&str; 16] = [
     "found.add",
     "tuner.add",
     "tuner.update",
@@ -21,6 +21,7 @@ pub const NAMES: [&str; 15] = [
     "tuner.refresh",
     "tuner.scan",
     "tuner.health",
+    "tuner.healthStop",
     "channel.enabled",
     "channel.guide",
     "guide.add",
@@ -144,6 +145,10 @@ pub async fn run(cx: Cx, name: &'static str, q: CommandRequest) -> Result<Answer
         }
         "tuner.health" => {
             a.start_health(id(&q)?)?;
+            Ok(refresh(""))
+        }
+        "tuner.healthStop" => {
+            a.stop_health(id(&q)?);
             Ok(refresh(""))
         }
         "channel.enabled" => {

@@ -8,7 +8,7 @@
 use crate::{
     manager::{ChannelRow, Manager, TunerView},
     sources::{
-        CMD_HEALTH, CMD_REFRESH, CMD_SCAN, CMD_SHOW_ALL, CMD_TEST, PAGE_FILTER, PAGE_SETUP, PAGE_SETUP_CHANNELS, PAGE_SETUP_DETAILS,
+        CMD_HEALTH, CMD_HEALTH_STOP, CMD_REFRESH, CMD_SCAN, CMD_SHOW_ALL, CMD_TEST, PAGE_FILTER, PAGE_SETUP, PAGE_SETUP_CHANNELS, PAGE_SETUP_DETAILS,
         PAGE_SETUP_DONE, PAGE_SETUP_GUIDE, PAGE_SETUP_TRY, PAGE_TUNER, Row, command, edit_row, escape, row,
     },
 };
@@ -470,7 +470,13 @@ impl Manager {
                 r.insert("trailing".into(), json!("Works"));
                 rows.push(r);
             } else if let Some(p) = &res.problem {
-                let mut r = row("result", &p.message, &p.hint, "warning");
+                let stopped = res.stages.iter().find(|s| s.outcome == "failed").map(|s| match s.stage.as_str() {
+                    "open" => "Stopped while opening it.",
+                    "data" => "It opened, but no usable data came.",
+                    _ => "Data came, but it couldn't be read as picture or sound.",
+                });
+                let sub = [stopped.unwrap_or_default(), p.hint.as_str()].join(" ").trim().to_owned();
+                let mut r = row("result", &p.message, &sub, "warning");
                 r.insert("trailing".into(), json!("Didn't play"));
                 if !p.help_url.is_empty() {
                     r.insert("route".into(), json!(p.help_url));
@@ -479,12 +485,7 @@ impl Manager {
             }
         }
         match self.health_of(id) {
-            Some(h) if h.running => rows.push(row(
-                "health",
-                &format!("Checking channels: {} of {}", h.done, h.total),
-                &format!("{} working, {} failing", h.ok, h.failing),
-                "history",
-            )),
+            Some(h) if h.running => rows.extend(checking_rows(&sid, &h)),
             h => {
                 let sub = h
                     .map(|h| format!("Last check: {} working, {} failing", h.ok, h.failing))
@@ -533,10 +534,23 @@ impl Manager {
     pub fn guide_form_rows(&self) -> Vec<Row> {
         let mut name = row("name", "Name", "What you will call it", "settings");
         name.insert("control".into(), json!({ "type": "field", "name": "name", "value": "" }));
-        let mut place = row("place", "Address or file", "A web address, or a file on this server. XMLTV, plain or gzipped.", "guide");
+        let mut place = row("place", "Address or file", "A web address, or a file in this module's \"files\" folder on the server. XMLTV, plain or gzipped.", "guide");
         place.insert("control".into(), json!({ "type": "field", "name": "place", "value": "", "required": true }));
         vec![name, place]
     }
+}
+
+/// A running check of a tuner's channels, and the way to stop it.
+pub(crate) fn checking_rows(tuner: &str, h: &crate::health::HealthState) -> [Row; 2] {
+    let at = row(
+        "health",
+        &format!("Checking channels: {} of {}", h.done, h.total),
+        &format!("{} working, {} failing", h.ok, h.failing),
+        "history",
+    );
+    let mut stop = row("healthstop", "Stop checking", "What was found so far is kept.", "close");
+    command(&mut stop, CMD_HEALTH_STOP, tuner, json!({}), "");
+    [at, stop]
 }
 
 /// A page to go to and what to call the way there.

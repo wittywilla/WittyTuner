@@ -27,6 +27,15 @@ pub const MASKED: &str = "••••••••";
 /// How long a channel the source stopped listing is kept, hidden, before it goes.
 const MISSING_KEEP: i64 = 7 * 24 * 3600;
 
+/// The most channels one tuner keeps, which is what `tv.tuner` may list.
+const MAX_CHANNELS: usize = 100_000;
+
+/// How long one scan may take.
+const SCAN_LIMIT: Duration = Duration::from_secs(30 * 60);
+
+/// How long a search for tuners may take.
+const SEARCH_LIMIT: Duration = Duration::from_secs(30);
+
 /// Locks, ignoring a poisoned lock: nothing here is left half done by a panic.
 pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -165,6 +174,10 @@ pub struct Manager {
     /// What trying a channel found last, per tuner, for the setup's try step.
     pub(crate) tries: Mutex<HashMap<i64, crate::check::TestResult>>,
     pub(crate) found: Mutex<(Option<Instant>, Vec<Found>)>,
+    /// The folders a page may name files in (`files.rs`).
+    pub(crate) folders: Mutex<Vec<std::path::PathBuf>>,
+    /// One search for tuners at a time: whoever asks meanwhile gets its answer.
+    pub(crate) searching: tokio::sync::Mutex<()>,
     /// Allows the custom command driver (the machine's owner decides, with WMS_TUNER_COMMANDS=1).
     pub allow_commands: bool,
 }
@@ -198,7 +211,14 @@ pub fn may_lead_home(t: &TunerRec) -> bool {
 impl Manager {
     /// Makes a manager over what is kept and a server.
     pub fn new(store: Store, host: Arc<dyn Host>, allow_commands: bool) -> Arc<Self> {
+        let own = store.folder().map(|d| d.join("files"));
+        if let Some(d) = &own {
+            // Made so the owner can see where files go. Without it, none are read.
+            let _ = std::fs::create_dir_all(d);
+        }
         Arc::new_cyclic(|me| Manager {
+            folders: Mutex::new(own.into_iter().collect()),
+            searching: Default::default(),
             me: me.clone(),
             store,
             host,
@@ -219,6 +239,29 @@ impl Manager {
             found: Mutex::default(),
             allow_commands,
         })
+    }
+
+    /// More folders files may be named in. Only whoever runs the machine chooses them.
+    pub fn allow_folders(&self, more: impl IntoIterator<Item = std::path::PathBuf>) {
+        lock(&self.folders).extend(more.into_iter().filter(|d| d.is_absolute()));
+    }
+
+    /// The real path of a file a setting names, refused unless it is in an allowed folder.
+    pub(crate) fn file_at(&self, place: &str, folder: bool) -> Result<std::path::PathBuf, Fail> {
+        let allowed = lock(&self.folders).clone();
+        crate::files::resolve(&allowed, place, folder)
+    }
+
+    /// Makes the source of every tuner that is on, so the first to ask for a channel doesn't wait and the
+    /// demo tuner is answering. It asks nothing of a device or a provider.
+    pub async fn start_saved(&self) {
+        let on: Vec<i64> = self.store.with(|s, _| s.tuners.iter().filter(|t| t.enabled).map(|t| t.id).collect());
+        for id in on {
+            if let Err(f) = self.source(id).await {
+                tracing::info!(topic = "tuner", tuner = id, "a saved tuner didn't start: {}", f.words());
+                self.set_error(id, &f.words());
+            }
+        }
     }
 
     /// Says whether anything is going on that nobody is waiting for, so the process isn't stopped for idleness.
@@ -289,10 +332,6 @@ impl Manager {
         list
     }
 
-    fn config(t: &TunerRec) -> Config {
-        Config { name: t.name.clone(), options: t.options.iter().map(|(k, v)| (k.clone(), v.clone())).collect() }
-    }
-
     /// Makes a source from a driver and settings, which is also what checks them.
     pub(crate) async fn make_source(&self, driver: &str, name: &str, options: &BTreeMap<String, String>) -> Result<Arc<dyn Source>, Fail> {
         let cfg = self.learn().await;
@@ -300,6 +339,15 @@ impl Manager {
             return Err(Fail::bad("the demo tuner is off: turn it on in the module's settings"));
         }
         let env = self.env(driver, options, &cfg);
+        let mut options = options.clone();
+        for (of, key, folder) in [("iptv", "playlist", false), ("demo", "clips", true)] {
+            if of == driver
+                && let Some(v) = options.get_mut(key)
+                && crate::files::is_path(v.trim())
+            {
+                *v = self.file_at(v.trim(), folder)?.to_string_lossy().into_owned();
+            }
+        }
         if driver == "demo" {
             wittytuner_core::demo::set_demo_programs(env.programs.clone());
         }
@@ -314,8 +362,12 @@ impl Manager {
             return Ok((s.clone(), t));
         }
         let s = self.make_source(&t.driver, &t.name, &t.options).await?;
-        lock(&self.sources).insert(id, s.clone());
-        let _ = Self::config(&t);
+        // Two asking at once make one: the first kept is the one everybody uses.
+        let kept = lock(&self.sources).entry(id).or_insert_with(|| s.clone()).clone();
+        if !Arc::ptr_eq(&kept, &s) {
+            let _ = s.close().await;
+        }
+        let s = kept;
         Ok((s, t))
     }
 
@@ -542,7 +594,8 @@ impl Manager {
     /// A channel whose id changed (a playlist address with a login token in it) keeps its record when its
     /// name and group still say which it is; one the source dropped is kept, hidden, for a week.
     /// It says how many are new.
-    pub fn save_channels(&self, tuner: i64, list: Vec<Channel>) -> usize {
+    pub fn save_channels(&self, tuner: i64, mut list: Vec<Channel>) -> usize {
+        list.truncate(MAX_CHANNELS);
         let t = now();
         let mut added = 0;
         self.store.change(|st, chans, dirty| {
@@ -770,7 +823,9 @@ impl Manager {
                     }
                 }
             };
-            let res = s.scan(ScanOptions { source }, &progress).await;
+            let res = tokio::time::timeout(SCAN_LIMIT, s.scan(ScanOptions { source }, &progress))
+                .await
+                .unwrap_or_else(|_| Err(wittytuner_core::error::Error::msg("the scan took too long and was stopped")));
             let mut added = 0;
             let mut err = String::new();
             match res {
@@ -833,7 +888,7 @@ impl Manager {
     pub async fn discover(&self) -> Vec<Found> {
         let cfg = self.learn().await;
         let env = self.env("", &BTreeMap::new(), &cfg);
-        let mut found = tokio::time::timeout(Duration::from_secs(12), discover(&env)).await.unwrap_or_default();
+        let mut found = tokio::time::timeout(SEARCH_LIMIT, discover(&env)).await.unwrap_or_default();
         let have = self.store.with(|s, _| s.tuners.clone());
         if cfg.prefs.demo && !have.iter().any(|t| t.driver == "demo") && !found.iter().any(|f| f.driver == "demo") {
             found.push(Found {
@@ -851,6 +906,7 @@ impl Manager {
 
     /// What a search found, kept for half a minute so a page that is open doesn't search again at every draw.
     pub async fn found(&self) -> Vec<Found> {
+        let _one = self.searching.lock().await;
         {
             let f = lock(&self.found);
             if f.0.is_some_and(|t| t.elapsed() < Duration::from_secs(30)) {

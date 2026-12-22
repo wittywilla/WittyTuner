@@ -37,7 +37,17 @@ pub fn app(cx: Option<&Cx>) -> Result<Arc<Manager>, Problem> {
     let dir = witty::data().ok_or_else(|| Problem::new(503, "unavailable", "Its data isn't reachable", "the module has no data folder"))?;
     let store = Store::open(Some(dir)).map_err(|e| Problem::new(503, "unavailable", "Its data can't be opened", e.to_string()))?;
     let allow = std::env::var("WMS_TUNER_COMMANDS").is_ok_and(|v| v == "1");
-    Ok(APP.get_or_init(|| Manager::new(store, live, allow)).clone())
+    Ok(APP
+        .get_or_init(|| {
+            let a = Manager::new(store, live, allow);
+            if let Some(more) = std::env::var_os("WMS_TUNER_FILES") {
+                a.allow_folders(std::env::split_paths(&more));
+            }
+            let started = a.clone();
+            tokio::spawn(async move { started.start_saved().await });
+            a
+        })
+        .clone())
 }
 
 /// Whether anything is going on that nobody is waiting for.
@@ -261,7 +271,9 @@ async fn health(cx: Cx, Path(id): Path<i64>) -> Reply {
     admin(&cx)?;
     let a = app(Some(&cx))?;
     a.tuner_rec(id)?;
-    ok(&a.health_of(id).unwrap_or_default())
+    let mut v = serde_json::to_value(a.health_of(id).unwrap_or_default()).unwrap_or_default();
+    v["channels"] = json!(a.channel_states(id)?);
+    ok(&v)
 }
 
 async fn stop_health(cx: Cx, Path(id): Path<i64>) -> Reply {

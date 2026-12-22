@@ -142,6 +142,34 @@ pub struct TestChannel {
     pub name: String,
 }
 
+/// How one stage of a try went.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stage {
+    /// `open`, `data` or `decode`.
+    pub stage: String,
+    /// `ok`, `failed` or `skipped`.
+    pub outcome: String,
+}
+
+/// The three stages of a try, up to the one that failed. Decoding is skipped when nothing could examine it.
+pub fn stages(failed: Option<&str>, decoded: bool) -> Vec<Stage> {
+    let mut stopped = false;
+    ["open", "data", "decode"]
+        .iter()
+        .map(|&s| {
+            let outcome = if stopped || (s == "decode" && !decoded && failed != Some(s)) {
+                "skipped"
+            } else if failed == Some(s) {
+                stopped = true;
+                "failed"
+            } else {
+                "ok"
+            };
+            Stage { stage: s.into(), outcome: outcome.into() }
+        })
+        .collect()
+}
+
 /// What tuning one channel for a few seconds showed.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TestResult {
@@ -164,8 +192,13 @@ pub struct TestResult {
     /// The guard watched enough of it to know it isn't encrypted.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub clear: bool,
+    /// Opening it, getting data, and reading a picture or sound from that data.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub stages: Vec<Stage>,
 }
 
+/// How long the first of a stream is waited for: a stream that has to be read through FFmpeg is slow to start.
+const FIRST: Duration = Duration::from_secs(30);
 const LISTEN: Duration = Duration::from_secs(8);
 const MAX_KEPT: u64 = 4 << 20;
 const PROBE_TIME: Duration = Duration::from_secs(15);
@@ -230,7 +263,7 @@ impl Manager {
                     } else {
                         problem("empty", "There are no channels to try yet.", "Read the channel list, or scan for channels, first.")
                     };
-                    return Ok(TestResult { problem: Some(p), ..Default::default() });
+                    return Ok(TestResult { problem: Some(p), stages: stages(Some("open"), false), ..Default::default() });
                 }
             }
         };
@@ -247,36 +280,46 @@ impl Manager {
                     p = problem("other", sentence(&f.words()), "");
                 }
                 res.problem = Some(p);
+                res.stages = stages(Some("open"), false);
                 return Ok(res);
             }
         };
         let Some(mut reader) = o.stream.reader.take() else {
             res.problem = Some(problem("other", "This channel can't be tried here.", ""));
+            res.stages = stages(Some("open"), false);
             return Ok(res);
         };
-        let tmp = std::env::temp_dir().join(format!("wittytuner-test-{}-{}.ts", std::process::id(), tuner));
-        let mut file =
-            tokio::fs::File::create(&tmp).await.map_err(|_| Fail::bad("there was nowhere to keep a few seconds of the stream"))?;
+        // A name nobody can guess, made new: the temporary folder is shared with other users.
+        let mut random = [0u8; 8];
+        getrandom::fill(&mut random).map_err(|_| Fail::bad("there was nowhere to keep a few seconds of the stream"))?;
+        let name: String = random.iter().map(|b| format!("{b:02x}")).collect();
+        let tmp = Removed(std::env::temp_dir().join(format!("wittytuner-test-{name}.ts")));
+        let mut how = tokio::fs::OpenOptions::new();
+        how.write(true).create_new(true);
+        #[cfg(unix)]
+        how.mode(0o600);
+        let mut file = how.open(&tmp.0).await.map_err(|_| Fail::bad("there was nowhere to keep a few seconds of the stream"))?;
         let (mut got, mut first, mut err) = (0u64, None, None);
-        let _ = tokio::time::timeout(LISTEN, async {
-            while got < MAX_KEPT {
-                match reader.next().await {
-                    Some(Ok(b)) => {
-                        first.get_or_insert_with(|| t0.elapsed());
-                        got += b.len() as u64;
-                        if file.write_all(&b).await.is_err() {
-                            break;
-                        }
+        let mut until = tokio::time::Instant::now() + FIRST;
+        while got < MAX_KEPT {
+            match tokio::time::timeout_at(until, reader.next()).await {
+                Ok(Some(Ok(b))) => {
+                    if first.is_none() {
+                        first = Some(t0.elapsed());
+                        until = tokio::time::Instant::now() + LISTEN;
                     }
-                    Some(Err(e)) => {
-                        err = Some(e);
+                    got += b.len() as u64;
+                    if file.write_all(&b).await.is_err() {
                         break;
                     }
-                    None => break,
                 }
+                Ok(Some(Err(e))) => {
+                    err = Some(e);
+                    break;
+                }
+                Ok(None) | Err(_) => break,
             }
-        })
-        .await;
+        }
         let _ = file.flush().await;
         drop(file);
         res.seconds = first.map_or(0.0, |d| d.as_secs_f64());
@@ -286,8 +329,8 @@ impl Manager {
                     unreachable!("a stopped stream is a refusal")
                 };
                 self.note_stream(pick.view.id, &why);
-                let _ = std::fs::remove_file(&tmp);
                 res.problem = Some(Problem { help_url: HELP_PAGE.into(), ..problem("encrypted", Fail::Encrypted(why).words(), "") });
+                res.stages = stages(Some("data"), false);
                 return Ok(res);
             }
             res.clear = g.verified();
@@ -296,23 +339,23 @@ impl Manager {
         // A stream that comes through the gate is stopped there, and says so in its error.
         let locked = err.as_ref().and_then(|e| e.get_ref()).and_then(|e| e.downcast_ref::<Error>()).map(Fail::of);
         if let Some(f @ Fail::Encrypted(_)) = locked {
-            let _ = std::fs::remove_file(&tmp);
             res.clear = false;
             res.problem = Some(Problem { help_url: HELP_PAGE.into(), ..problem("encrypted", f.words(), "") });
+            res.stages = stages(Some("data"), false);
             return Ok(res);
         }
         if got == 0 {
             let msg = match &err {
                 Some(e) => format!("The stream stopped before anything arrived: {}.", public_text(&e.to_string())),
-                None => format!("The tuner answered, but sent nothing in {} seconds.", LISTEN.as_secs()),
+                None => format!("The tuner answered, but sent nothing in {} seconds.", FIRST.as_secs()),
             };
             res.problem = Some(problem("no-signal", msg, "The signal may be too weak. Check the aerial or cable, or try another channel."));
-            let _ = std::fs::remove_file(&tmp);
+            res.stages = stages(Some("data"), false);
             return Ok(res);
         }
         let ffprobe = lock(&self.cfg).tools.ffprobe.clone();
         if let Some(p) = ffprobe {
-            match probe_file(&p, &tmp).await {
+            match probe_file(&p, &tmp.0).await {
                 Ok((v, a)) => {
                     res.video = v;
                     res.audio = a;
@@ -323,8 +366,8 @@ impl Manager {
                         "The channel didn't answer in time.",
                         "Something arrived, but it couldn't be examined in time. Try again.",
                     ));
-                    let _ = std::fs::remove_file(&tmp);
-                    return Ok(res);
+                    res.stages = stages(Some("decode"), false);
+                        return Ok(res);
                 }
                 Err(_) => {}
             }
@@ -336,8 +379,8 @@ impl Manager {
                 ));
             }
         }
-        let _ = std::fs::remove_file(&tmp);
         res.ok = res.problem.is_none();
+        res.stages = stages(res.problem.is_some().then_some("decode"), !res.video.is_empty() || !res.audio.is_empty());
         Ok(res)
     }
 
@@ -361,6 +404,30 @@ impl Manager {
             detail: Some(format!("{}{}", worst.join("; "), if all_failed { ". At least one tuner has no working channel" } else { "" })),
             fix: Some("Check the source's address and login, or whether your subscription has ended. Those channels won't play until the source answers again.".into()),
         }
+    }
+}
+
+/// A file that goes when this does, however the try ends.
+struct Removed(std::path::PathBuf);
+
+impl Drop for Removed {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+#[cfg(test)]
+mod stage_tests {
+    use super::*;
+
+    #[test]
+    fn a_try_says_which_stage_stopped_it() {
+        let words = |f, d| stages(f, d).into_iter().map(|s| s.outcome).collect::<Vec<_>>();
+        assert_eq!(words(None, true), ["ok", "ok", "ok"]);
+        assert_eq!(words(None, false), ["ok", "ok", "skipped"]);
+        assert_eq!(words(Some("open"), false), ["failed", "skipped", "skipped"]);
+        assert_eq!(words(Some("data"), false), ["ok", "failed", "skipped"]);
+        assert_eq!(words(Some("decode"), false), ["ok", "ok", "failed"]);
     }
 }
 

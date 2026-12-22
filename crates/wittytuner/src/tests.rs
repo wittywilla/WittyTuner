@@ -69,6 +69,7 @@ pub(crate) fn rig_with(host: Fake) -> Rig {
     let host = Arc::new(host);
     let store = Store::open(Some(dir.path().join("data"))).unwrap();
     let m = Manager::new(store, host.clone(), false);
+    m.allow_folders([dir.path().to_owned()]);
     Rig { m, host, dir }
 }
 
@@ -898,4 +899,39 @@ fn a_command_answers_with_an_answer_never_nothing() {
         ..Default::default()
     };
     assert_eq!(options_of(&q), BTreeMap::from([("host".to_string(), "10.0.0.2".to_string()), ("port".to_string(), "80".to_string())]));
+}
+
+#[tokio::test]
+async fn a_page_cannot_name_a_file_outside_the_allowed_folders() {
+    let r = rig();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let list = elsewhere.path().join("list.m3u");
+    std::fs::write(&list, PLAYLIST).unwrap();
+    let list = list.to_string_lossy().into_owned();
+    let options = BTreeMap::from([("playlist".to_string(), list.clone())]);
+    let refused = r.m.create("iptv", "Outside", options, true, 0).await.unwrap_err();
+    assert_eq!(refused.words(), Fail::bad(crate::files::REFUSED).words());
+    assert!(r.m.add_guide("Outside", &list).is_err());
+    assert!(r.m.tuners().is_empty(), "nothing was kept");
+    // The module's own folder is one of the allowed ones, by a bare name too.
+    std::fs::write(r.dir.path().join("data/files/mine.m3u"), PLAYLIST).unwrap();
+    let options = BTreeMap::from([("playlist".to_string(), "mine.m3u".to_string())]);
+    assert!(r.m.create("iptv", "Mine", options, true, 0).await.is_ok());
+}
+
+#[tokio::test]
+async fn an_archive_longer_than_a_day_is_refused_and_a_check_lists_each_channel() {
+    let r = rig();
+    let list = r.file(
+        "archive.m3u",
+        "#EXTM3U\n#EXTINF:-1 catchup=\"shift\" catchup-days=\"5\",Kept\nhttp://192.0.2.10/kept.ts\n",
+    );
+    let options = BTreeMap::from([("playlist".to_string(), list)]);
+    let tuner = r.m.create("iptv", "Archive", options, true, 0).await.unwrap().id;
+    let id = r.m.channel_rows(tuner).unwrap()[0].view.id;
+    let start = crate::store::now() - 3 * 86400;
+    let refused = r.m.open(id, start, start + 2 * 86400, &[]).await.unwrap_err();
+    assert_eq!(refused.words(), Fail::NoArchive.words());
+    let states = r.m.channel_states(tuner).unwrap();
+    assert!(states.len() == 1 && states[0].state == "not started", "{states:?}");
 }

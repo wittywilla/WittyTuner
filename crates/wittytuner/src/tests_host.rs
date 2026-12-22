@@ -36,7 +36,9 @@ async fn child() {
 /// channels, which no licence line says anything about.
 async fn start() -> (tempfile::TempDir, WittyHost) {
     let keep = tempfile::tempdir().unwrap();
-    let playlist = keep.path().join("list.m3u");
+    // Files are read from the module's own folder.
+    std::fs::create_dir_all(keep.path().join("data/files")).unwrap();
+    let playlist = keep.path().join("data/files/list.m3u");
     std::fs::write(
         &playlist,
         "#EXTM3U\n#EXTINF:-1 tvg-chno=\"1\",Long\nhttp://192.0.2.10/ok.ts\n#EXTINF:-1 tvg-chno=\"2\",Sneaky\nhttp://192.0.2.10/scrambled.ts\n",

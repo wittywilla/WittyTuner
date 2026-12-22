@@ -24,10 +24,15 @@ use std::{
     time::Duration,
 };
 use witty::web::Body;
-use wittytuner_core::{Channel, Stream, error::is_encrypted, gate::transport};
+use wittytuner_core::{Channel, Stream, catchup::MAX_ARCHIVE_SPAN, error::is_encrypted, gate::transport};
 
 /// How long a stream the host never fetched is held.
 const UNTAKEN: Duration = Duration::from_secs(90);
+
+/// How long a device or provider may take to start a channel.
+const OPEN_TIME: Duration = Duration::from_secs(30);
+/// The most backups tried for one channel.
+const MAX_BACKUPS: usize = 8;
 
 /// A viewer the host holds, from its opening to its release. Several slots can share one upstream.
 pub struct Slot {
@@ -142,7 +147,7 @@ impl Manager {
         if start != 0 {
             let n = now();
             let days = c.ch.catchup_days;
-            if days <= 0 || start < 0 || start > n || start < n - days * 86400 || (end != 0 && end <= start) {
+            if days <= 0 || start < 0 || start > n || start < n - days * 86400 || (end != 0 && (end <= start || end - start > MAX_ARCHIVE_SPAN)) {
                 return Err(Fail::NoArchive);
             }
         }
@@ -171,7 +176,10 @@ impl Manager {
         let mut want: Channel = c.ch.clone();
         want.archive_start = start;
         want.archive_end = end;
-        let stream = match s.open(&want).await {
+        let opened = tokio::time::timeout(OPEN_TIME, s.open(&want))
+            .await
+            .unwrap_or_else(|_| Err(wittytuner_core::error::Error::msg("the tuner or provider didn't answer in time")));
+        let stream = match opened {
             Ok(st) => st,
             Err(e) => {
                 drop(held);
@@ -309,7 +317,7 @@ impl Manager {
         {
             let first = first.clone();
             let mut found = None;
-            for b in backups.iter().filter(|b| **b != channel) {
+            for b in backups.iter().filter(|b| **b != channel).take(MAX_BACKUPS) {
                 match self.acquire(*b, 0, 0).await {
                     Ok(o) => {
                         tracing::info!(topic = "tuner", channel, backup = *b, "a channel didn't open, so its backup is playing");
