@@ -3,6 +3,12 @@
 What changed in WittyTuner, newest first. What changed before it had a repository of its own is in the
 [WittyMediaServer changelog](https://github.com/wittywilla/WittyMediaServer/blob/master/CHANGELOG.md).
 
+## 0.10.0
+
+### What's fixed
+
+- **The module's pages and lists load again.** They were empty, saying nothing answers them.
+
 ## 0.6.1
 
 ### What's fixed
