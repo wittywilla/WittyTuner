@@ -18,7 +18,7 @@ use std::{
 };
 use tokio::task::JoinHandle;
 use wittytuner_core::{
-    Channel, ChannelView, Config, Driver, Env, Found, Programs, ScanOptions, Source, SystemPrograms, discover, drivers,
+    Channel, ChannelView, Config, Driver, Env, Found, Programs, ScanOptions, Source, SystemPrograms, discover, discover_capture, drivers,
     helperenv::helper_env_for, new_source, secret_fields, tuner::Progress,
 };
 
@@ -966,6 +966,26 @@ impl Manager {
         let list = self.discover().await;
         *lock(&self.found) = (Some(Instant::now()), list.clone());
         list
+    }
+
+    /// This machine's capture devices not yet added. Asked only when the capture step is open.
+    pub async fn capture_devices(&self) -> Vec<Found> {
+        let cfg = self.learn().await;
+        let env = self.env("", &BTreeMap::new(), &cfg);
+        let found = tokio::time::timeout(SEARCH_LIMIT, discover_capture(&env)).await.unwrap_or_default();
+        let have = self.store.with(|s, _| s.tuners.clone());
+        found.into_iter().filter(|f| !have.iter().any(|t| t.driver == f.driver && f.options.iter().all(|(k, v)| t.options.get(k) == Some(v)))).collect()
+    }
+
+    /// Adds a capture device picked in its own step, by its key.
+    pub async fn add_capture(self: &Arc<Self>, key: &str) -> Result<TunerView, Fail> {
+        let pick = self
+            .capture_devices()
+            .await
+            .into_iter()
+            .find(|f| found_key(f) == key)
+            .ok_or_else(|| Fail::bad("That device isn't there any more."))?;
+        self.create(&pick.driver, &pick.name, pick.options.into_iter().collect(), true, 0).await
     }
 
     /// Adds a tuner a search found, by its key.

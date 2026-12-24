@@ -29,7 +29,7 @@ pub fn drivers() -> Vec<Driver> {
         "backend",
         "External TV backend",
         "mock",
-        "A TV server you already run, over an open protocol: an HTTP API with an M3U channel list and XMLTV guide, or SVDRP. Tried against stand-in servers only.",
+        "A TV server you already run, over an open protocol: an HTTP API with an M3U channel list and XMLTV guide, or SVDRP.",
         vec![
             Field::new("protocol", "Protocol", "select").required().default_value("http-m3u").options(&["http-m3u", "svdrp"]),
             Field::new("address", "Server address", "text").required().help("http://host:port for HTTP; host for SVDRP."),

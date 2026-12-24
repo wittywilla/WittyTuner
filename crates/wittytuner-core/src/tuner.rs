@@ -603,6 +603,9 @@ pub fn secret_fields(driver: &str) -> Vec<String> {
     registry().into_iter().filter(|d| d.id == driver).flat_map(|d| d.fields).filter(|f| f.kind == "password").map(|f| f.key).collect()
 }
 
+/// The kinds that capture whatever a device on this machine picks up.
+pub const CAPTURE_DRIVERS: [&str; 3] = ["avfoundation", "dshow", "v4l2"];
+
 /// A tuner discovered on this network or machine, ready to add.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Found {
@@ -620,8 +623,9 @@ pub struct Found {
 /// A finder of tuners: takes the host's environment, says what it found.
 pub type Finder = fn(Env) -> Pin<Box<dyn Future<Output = Vec<Found>> + Send>>;
 
-/// Looks for tuners: on the local network and among this machine's devices. Everything is asked
-/// together; it takes a couple of seconds.
+/// Looks for tuners: on the local network and among this machine's tuner cards. Everything is asked
+/// together; it takes a couple of seconds. Capture devices (cameras, microphones, screen capture, capture
+/// cards) are never part of this: see [`discover_capture`].
 pub async fn discover(env: &Env) -> Vec<Found> {
     discover_with(
         env,
@@ -630,8 +634,6 @@ pub async fn discover(env: &Env) -> Vec<Found> {
             |e| Box::pin(crate::satip::discover(e)),
             |e| Box::pin(crate::dvb::discover(e)),
             |e| Box::pin(crate::bda::discover(e)),
-            |e| Box::pin(crate::v4l2::discover(e)),
-            |e| Box::pin(crate::capture::discover(e)),
         ],
     )
     .await
@@ -642,15 +644,15 @@ pub async fn discover_network(env: &Env) -> Vec<Found> {
     discover_with(env, vec![|e| Box::pin(crate::network::discover(e)), |e| Box::pin(crate::satip::discover(e))]).await
 }
 
-/// The part of [`discover`] that looks at this machine's own devices.
+/// The part of [`discover`] that looks at this machine's own tuner cards.
 pub async fn discover_here(env: &Env) -> Vec<Found> {
-    discover_with(
-        env,
-        vec![|e| Box::pin(crate::dvb::discover(e)), |e| Box::pin(crate::bda::discover(e)), |e| Box::pin(crate::v4l2::discover(e)), |e| {
-            Box::pin(crate::capture::discover(e))
-        }],
-    )
-    .await
+    discover_with(env, vec![|e| Box::pin(crate::dvb::discover(e)), |e| Box::pin(crate::bda::discover(e))]).await
+}
+
+/// This machine's capture devices, which may be its own camera, microphone or screen. Only for the step an
+/// administrator opens on purpose, never for a search.
+pub async fn discover_capture(env: &Env) -> Vec<Found> {
+    discover_with(env, vec![|e| Box::pin(crate::v4l2::discover(e)), |e| Box::pin(crate::capture::discover(e))]).await
 }
 
 /// How long one kind of search may take; the others' answers are kept when one is slow.

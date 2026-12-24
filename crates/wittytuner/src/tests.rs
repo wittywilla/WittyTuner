@@ -427,6 +427,7 @@ async fn the_screens_rows_draw_and_every_command_exists() {
     assert_eq!(cmds.len(), crate::commands::NAMES.len());
     for op in [
         sources::CMD_ADD_FOUND,
+        sources::CMD_ADD_CAPTURE,
         sources::CMD_ADD,
         sources::CMD_UPDATE,
         sources::CMD_REMOVE,
@@ -646,27 +647,18 @@ async fn the_overview_counts_tuners_channels_health_and_the_guide() {
 }
 
 #[tokio::test]
-async fn a_tuner_says_how_well_its_kind_has_been_tried() {
-    use crate::admin::{status_label, status_short};
-    assert_eq!(status_label("tested", false), "Tested with real devices");
-    assert_eq!(status_label("mock", false), "Tried against stand-ins, not a real device");
-    assert_eq!(status_label("untested", false), "Not tried with a real device yet");
-    assert_eq!(status_label("tested", true), "Planned, not ready yet");
-    assert_eq!(status_short("mock", false), "Stand-ins only");
+async fn a_search_never_offers_a_capture_device_and_the_kinds_are_behind_one_step() {
     let r = rig();
-    let id = r.tuner().await;
-    let d = r.m.drivers().await;
-    let iptv = d.iter().find(|d| d.id == "iptv").unwrap();
-    let rows = rows_of(&r, sources::TUNERS, &req(&[])).await;
-    assert_eq!(rows[0]["subtitle"], format!("{}: {}", iptv.name, status_label(&iptv.status, false).to_lowercase()));
+    let found = r.m.discover().await;
+    assert!(found.iter().all(|f| !wittytuner_core::CAPTURE_DRIVERS.contains(&f.driver.as_str())));
     let rows = rows_of(&r, sources::DRIVERS, &req(&[])).await;
-    let row = rows.iter().find(|x| x["id"] == "driver-iptv").unwrap();
-    assert_eq!(row["trailing"], status_short(&iptv.status, false));
-    let head = &rows_of(&r, sources::TUNER, &req(&[("tuner", json!(id))])).await[0];
-    assert!(head["subtitle"].as_str().unwrap().contains(&status_label(&iptv.status, false).to_lowercase()));
-    // The kinds a flow of the setup lists open the setup's own step.
+    assert!(rows.iter().all(|x| !wittytuner_core::CAPTURE_DRIVERS.iter().any(|d| x["id"] == format!("driver-{d}"))));
+    // The kinds a flow of the setup lists open the setup's own step, or the capture step.
     let rows = rows_of(&r, sources::DRIVERS, &req(&[("flow", json!("setup"))])).await;
-    assert!(rows.iter().all(|x| x["route"].as_str().unwrap().starts_with("/page/wittytuner-setup-details?item=")));
+    assert!(rows.iter().all(|x| {
+        let to = x["route"].as_str().unwrap();
+        to.starts_with("/page/wittytuner-setup-details?item=") || to == "/page/wittytuner-capture?item=setup"
+    }));
 }
 
 #[tokio::test]

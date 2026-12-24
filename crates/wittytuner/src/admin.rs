@@ -15,31 +15,6 @@ use crate::{
 use serde_json::json;
 use std::collections::BTreeMap;
 
-/// How well a kind of tuner has been tried, in words. `status` is the driver's own: tested, mock or untested.
-pub fn status_label(status: &str, planned: bool) -> &'static str {
-    if planned {
-        return "Planned, not ready yet";
-    }
-    match status {
-        "tested" => "Tested with real devices",
-        "mock" => "Tried against stand-ins, not a real device",
-        "untested" => "Not tried with a real device yet",
-        _ => "Not tried yet",
-    }
-}
-
-/// The short form, for the end of a row.
-pub fn status_short(status: &str, planned: bool) -> &'static str {
-    if planned {
-        return "Planned";
-    }
-    match status {
-        "tested" => "Tested",
-        "mock" => "Stand-ins only",
-        _ => "Untried",
-    }
-}
-
 /// The facets channels can be narrowed by, as they are named in a page's `of`.
 pub const FACETS: [&str; 3] = ["group", "country", "language"];
 
@@ -372,9 +347,8 @@ impl Manager {
         self.tuners()
             .iter()
             .map(|t| {
-                let (name, status, planned) = kinds.get(&t.driver).cloned().unwrap_or_else(|| (t.driver.clone(), String::new(), false));
-                let mut r =
-                    row(&format!("tuner-{}", t.id), &t.name, &format!("{name}: {}", status_label(&status, planned).to_lowercase()), "tv");
+                let name = kinds.get(&t.driver).map_or_else(|| t.driver.clone(), |k| k.0.clone());
+                let mut r = row(&format!("tuner-{}", t.id), &t.name, &name, "tv");
                 r.insert("trailing".into(), json!("Continue"));
                 r.insert("route".into(), json!(step_route(PAGE_SETUP_CHANNELS, t)));
                 r
@@ -424,15 +398,11 @@ impl Manager {
         let Ok(t) = self.tuner(id) else { return Vec::new() };
         let sid = id.to_string();
         let kinds = self.kinds().await;
-        let (name, status, planned) = kinds.get(&t.driver).cloned().unwrap_or_else(|| (t.driver.clone(), String::new(), false));
+        let name = kinds.get(&t.driver).map_or_else(|| t.driver.clone(), |k| k.0.clone());
         let mut head = row(
             "state",
             &t.name,
-            &format!(
-                "{name}{}: {}",
-                if t.detail.is_empty() { String::new() } else { format!(", {}", t.detail) },
-                status_label(&status, planned).to_lowercase()
-            ),
+            &format!("{name}{}", if t.detail.is_empty() { String::new() } else { format!(", {}", t.detail) }),
             if t.last_error.is_empty() { "tv" } else { "warning" },
         );
         head.insert(
