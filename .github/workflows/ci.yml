@@ -20,6 +20,6 @@ jobs:
   ci:
     permissions:
       contents: read
-    uses: wittywilla/WittyMediaSDK/.github/workflows/module-ci.yml@8a25ef5127c31ab51620dca1ccc5d02b42d480af
+    uses: wittywilla/WittyMediaSDK/.github/workflows/module-ci.yml@ec8585ccdffbce67aeac8ae94be0158cf1344530
     with:
       linux-packages: ffmpeg

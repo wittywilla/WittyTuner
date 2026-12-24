@@ -20,14 +20,14 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt", "sync", "time", "fs"] }
 tracing = "0.1.45"
-witty = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "8a25ef5127c31ab51620dca1ccc5d02b42d480af" }
+witty = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "ec8585ccdffbce67aeac8ae94be0158cf1344530" }
 wittytuner-core = { path = "../wittytuner-core" }
 
 [dev-dependencies]
 axum = { version = "0.8", default-features = false }
 tempfile = "3.27.0"
-witty-host = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "8a25ef5127c31ab51620dca1ccc5d02b42d480af" }
-witty-manifest = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "8a25ef5127c31ab51620dca1ccc5d02b42d480af" }
+witty-host = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "ec8585ccdffbce67aeac8ae94be0158cf1344530" }
+witty-manifest = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "ec8585ccdffbce67aeac8ae94be0158cf1344530" }
 jsonschema = { version = "0.67", default-features = false }
 tokio = { version = "1", features = ["macros", "rt", "sync", "time", "fs", "test-util", "net", "io-util", "rt-multi-thread"] }
 
