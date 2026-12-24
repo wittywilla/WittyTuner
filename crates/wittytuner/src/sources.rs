@@ -6,10 +6,11 @@
 //! the channels a guide hasn't matched. A row's action calls the module's routes by operation.
 
 use crate::{
-    admin::{Filter, status_label, status_short},
+    admin::Filter,
     manager::{Manager, TunerView},
     routes::app,
 };
+use wittytuner_core::CAPTURE_DRIVERS;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use witty::{
@@ -20,6 +21,8 @@ use wittytuner_core::Driver;
 
 /// The tuners.
 pub const TUNERS: &str = "wittytuner.tuners";
+/// This machine's capture devices, for the step opened on purpose.
+pub const CAPTURE: &str = "wittytuner.capture";
 /// Tuners a search found.
 pub const FOUND: &str = "wittytuner.found";
 /// The kinds of tuner that can be added.
@@ -78,11 +81,15 @@ pub const TV_GUIDE: &str = "/tv";
 pub const PAGE_EDIT: &str = "wittytuner-edit";
 /// What dish switches, shared cables and motors need.
 pub const PAGE_DISH: &str = "wittytuner-dish";
+/// The step for a capture device, which says what adding one shows.
+pub const PAGE_CAPTURE: &str = "wittytuner-capture";
 /// The page that adds one.
 pub const PAGE_ADD: &str = "wittytuner-add";
 
 /// The commands.
 pub const CMD_ADD_FOUND: &str = "wittytuner:found.add";
+/// Adds a capture device picked in its own step.
+pub const CMD_ADD_CAPTURE: &str = "wittytuner:capture.add";
 /// Adds a tuner from the form.
 #[allow(dead_code)]
 pub const CMD_ADD: &str = "wittytuner:tuner.add";
@@ -217,14 +224,8 @@ impl Manager {
                 self.tuners()
                     .iter()
                     .map(|t| {
-                        let (kind, status, planned) =
-                            kinds.get(&t.driver).cloned().unwrap_or_else(|| (t.driver.clone(), String::new(), false));
-                        let mut r = row(
-                            &format!("tuner-{}", t.id),
-                            &t.name,
-                            &format!("{kind}: {}", status_label(&status, planned).to_lowercase()),
-                            "tv",
-                        );
+                        let kind = kinds.get(&t.driver).map_or_else(|| t.driver.clone(), |k| k.0.clone());
+                        let mut r = row(&format!("tuner-{}", t.id), &t.name, &kind, "tv");
                         r.insert("trailing".into(), json!(state_word(t)));
                         r.insert("route".into(), json!(format!("/page/{PAGE_TUNER}?item={}&name={}", t.id, escape(&t.name))));
                         r
@@ -253,19 +254,49 @@ impl Manager {
                     .chain(late)
                     .collect()
             }
-            DRIVERS => self
-                .drivers()
-                .await
-                .iter()
-                .filter(|d| d.available && !d.planned)
-                .map(|d| {
-                    let mut r = row(&format!("driver-{}", d.id), &d.name, &d.description, "plug");
-                    r.insert("trailing".into(), json!(status_short(&d.status, d.planned)));
-                    let page = if param(req, "flow") == "setup" { PAGE_SETUP_DETAILS } else { PAGE_ADD };
-                    r.insert("route".into(), json!(format!("/page/{page}?item={}&name={}", d.id, escape(&d.name))));
-                    r
-                })
-                .collect(),
+            DRIVERS => {
+                let setup = param(req, "flow") == "setup";
+                let (capture, mut kinds): (Vec<_>, Vec<_>) = self
+                    .drivers()
+                    .await
+                    .into_iter()
+                    .filter(|d| d.available && !d.planned)
+                    .partition(|d| CAPTURE_DRIVERS.contains(&d.id.as_str()));
+                let mut rows: Vec<Row> = kinds.drain(..).map(|d| driver_row(&d, setup)).collect();
+                if !capture.is_empty() {
+                    let mut r = row(
+                        "driver-capture",
+                        "Capture device",
+                        "A capture card, camera or screen on this server. Everyone allowed to watch would see and hear it.",
+                        "warning",
+                    );
+                    let flow = if setup { "setup" } else { "tuners" };
+                    r.insert("route".into(), json!(format!("/page/{PAGE_CAPTURE}?item={flow}")));
+                    rows.push(r);
+                }
+                rows
+            }
+            CAPTURE => {
+                let setup = param(req, "flow") == "setup";
+                let mut rows: Vec<Row> = self
+                    .capture_devices()
+                    .await
+                    .iter()
+                    .map(|f| {
+                        let key = crate::manager::found_key(f);
+                        let mut r = row(&format!("capture-{key}"), &f.name, &f.detail, "warning");
+                        r.insert("trailing".into(), json!("Add"));
+                        let ask = format!("Everyone allowed to watch would see and hear what {} picks up. Add it?", f.name);
+                        command(&mut r, CMD_ADD_CAPTURE, &key, json!({}), &ask);
+                        r
+                    })
+                    .collect();
+                let kinds = self.drivers().await;
+                rows.extend(
+                    kinds.iter().filter(|d| d.available && !d.planned && CAPTURE_DRIVERS.contains(&d.id.as_str())).map(|d| driver_row(d, setup)),
+                );
+                rows
+            }
             ADD => self.add_form(&param(req, "driver")).await,
             EDIT => self.edit_form(param(req, "tuner").parse().unwrap_or(0)).await,
             TUNER => self.tuner_rows(param(req, "tuner").parse().unwrap_or(0)).await,
@@ -376,15 +407,11 @@ impl Manager {
         let Ok(t) = self.tuner(id) else { return Vec::new() };
         let sid = id.to_string();
         let kinds = self.kinds().await;
-        let (kind, status, planned) = kinds.get(&t.driver).cloned().unwrap_or_else(|| (t.driver.clone(), String::new(), false));
+        let kind = kinds.get(&t.driver).map_or_else(|| t.driver.clone(), |k| k.0.clone());
         let mut head = row(
             "state",
             &t.name,
-            &format!(
-                "{kind}{}: {}",
-                if t.detail.is_empty() { String::new() } else { format!(", {}", t.detail) },
-                status_label(&status, planned).to_lowercase()
-            ),
+            &format!("{kind}{}", if t.detail.is_empty() { String::new() } else { format!(", {}", t.detail) }),
             "tv",
         );
         head.insert("trailing".into(), json!(state_word(&t)));
@@ -536,6 +563,14 @@ pub(crate) fn form(d: &Driver, name: &str, now: &BTreeMap<String, String>) -> Ve
         rows.push(r);
     }
     rows
+}
+
+/// A kind of tuner, opening the form that adds one.
+fn driver_row(d: &Driver, setup: bool) -> Row {
+    let mut r = row(&format!("driver-{}", d.id), &d.name, &d.description, "plug");
+    let page = if setup { PAGE_SETUP_DETAILS } else { PAGE_ADD };
+    r.insert("route".into(), json!(format!("/page/{page}?item={}&name={}", d.id, escape(&d.name))));
+    r
 }
 
 /// Gives an SDUI source its rows.

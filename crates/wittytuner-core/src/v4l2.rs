@@ -21,7 +21,7 @@ pub fn drivers() -> Vec<Driver> {
             "v4l2",
             "Analogue and capture cards (V4L2)",
             "untested",
-            "Analogue TV tuners, composite, S-Video and HDMI capture on Linux. HDMI that is protected by HDCP is not for capturing, and this makes no attempt to. Not yet tried with a real card.",
+            "Analogue TV tuners, composite, S-Video and HDMI capture on Linux. HDMI that is protected by HDCP is not for capturing, and this makes no attempt to.",
             vec![
                 Field::new("device", "Video device", "path").required().default_value("/dev/video0"),
                 Field::new("audio", "ALSA audio device", "text").help("Such as hw:1,0. Optional."),

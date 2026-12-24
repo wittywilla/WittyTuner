@@ -26,7 +26,7 @@ pub fn drivers() -> Vec<Driver> {
             "dshow",
             "Windows capture card (DirectShow)",
             "untested",
-            "Analogue capture cards, HDMI capture and USB video on Windows. HDMI that is protected by HDCP is not for capturing, and this makes no attempt to. Not yet tried with a real card.",
+            "Analogue capture cards, HDMI capture and USB video on Windows. HDMI that is protected by HDCP is not for capturing, and this makes no attempt to.",
             vec![
                 Field::new("video", "Video device", "text").required().help("The name Windows gives it. Search finds these."),
                 Field::new("audio", "Audio device", "text"),
@@ -43,7 +43,7 @@ pub fn drivers() -> Vec<Driver> {
             "avfoundation",
             "macOS capture device (AVFoundation)",
             "untested",
-            "Capture cards and USB video on macOS. HDMI that is protected by HDCP is not for capturing, and this makes no attempt to. Not yet tried with a real device.",
+            "Capture cards and USB video on macOS. HDMI that is protected by HDCP is not for capturing, and this makes no attempt to.",
             vec![
                 Field::new("video", "Video device", "text").required().help("The name macOS gives it. Search finds these."),
                 Field::new("audio", "Audio device", "text"),
@@ -258,7 +258,8 @@ pub async fn discover(env: Env) -> Vec<Found> {
         .into_iter()
         .map(|v| {
             let mut f = Found { driver: driver.into(), name: v.clone(), options: [("video".to_string(), v)].into(), ..Default::default() };
-            if let Some(a) = audio.first() {
+            // Only the sound that goes by the picture's own name: never some other microphone.
+            if let Some(a) = audio.iter().find(|a| a.contains(f.name.as_str())) {
                 f.options.insert("audio".into(), a.clone());
                 f.detail = format!("Sound from {a}");
             }

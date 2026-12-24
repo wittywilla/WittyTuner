@@ -28,7 +28,7 @@ pub fn drivers() -> Vec<Driver> {
         "xtream",
         "IPTV provider account (Xtream Codes API)",
         "mock",
-        "Channels, guide and catch-up from an IPTV provider's account on an Xtream Codes-style panel. Bring your own account: none is included. Tried against a stand-in panel only.",
+        "Channels, guide and catch-up from an IPTV provider's account on an Xtream Codes-style panel. Bring your own account: none is included.",
         vec![
             Field::new("url", "Server address", "url").required().help("The provider's address, such as http://provider.example:8080."),
             Field::new("username", "User name", "text").required(),

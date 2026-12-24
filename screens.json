@@ -24,7 +24,7 @@
     {
       "type": "wittytuner.found",
       "label": "Tuners on this network",
-      "description": "Tuners that answer on the server's network, each with a row that adds it. It looks for a few seconds.",
+      "description": "Tuners that answer on the server's network or are built into it, each with a row that adds it. It looks for a few seconds.",
       "icon": "tv",
       "yields": [
         "view"
@@ -32,6 +32,26 @@
       "cardStyle": "tile",
       "paged": false,
       "title": "Found on this network"
+    },
+    {
+      "type": "wittytuner.capture",
+      "label": "Capture devices",
+      "description": "This machine's capture devices and kinds. Everyone allowed to watch sees and hears an added one. Administrators only.",
+      "icon": "warning",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "title": "Capture devices",
+      "params": [
+        {
+          "name": "flow",
+          "type": "string",
+          "label": "Opened from",
+          "help": "setup when this is a step of the setup."
+        }
+      ]
     },
     {
       "type": "wittytuner.drivers",
@@ -376,6 +396,11 @@
       "op": "wittytuner:found.add",
       "label": "Add this tuner",
       "description": "Tuners: adds a tuner the network search found (item: its key)."
+    },
+    {
+      "op": "wittytuner:capture.add",
+      "label": "Add capture device",
+      "description": "Tuners: adds a capture device picked in the capture step (item: its key)."
     },
     {
       "op": "wittytuner:tuner.add",
@@ -749,6 +774,55 @@
       ]
     },
     {
+      "id": "wittytuner-capture",
+      "kind": "custom",
+      "title": "Capture device",
+      "icon": "warning",
+      "scope": "wittytuner",
+      "description": "Adds a capture card, camera or screen of the server as a channel, saying first that viewers see and hear it. Opened with ?item=setup from the setup.",
+      "sections": [
+        {
+          "id": "owner-only",
+          "component": "Notice",
+          "props": {
+            "text": "Tuners are set up by the server's owner.",
+            "tone": "info"
+          },
+          "when": {
+            "admin": false
+          }
+        },
+        {
+          "id": "warning",
+          "component": "Notice",
+          "props": {
+            "text": "A capture device becomes a channel: everyone allowed to watch would see and hear whatever it picks up. That can be the room around a camera or microphone, or this computer's screen.",
+            "tone": "warning"
+          },
+          "when": {
+            "admin": true
+          }
+        },
+        {
+          "id": "devices",
+          "component": "List",
+          "props": {
+            "empty": "message",
+            "emptyText": "No capture device on this server.",
+            "focusable": true,
+            "title": "Devices and kinds"
+          },
+          "source": {
+            "type": "wittytuner.capture",
+            "flow": "$item"
+          },
+          "when": {
+            "admin": true
+          }
+        }
+      ]
+    },
+    {
       "id": "wittytuner-add",
       "kind": "custom",
       "title": "Add {name}",
@@ -895,7 +969,11 @@
         {
           "id": "back",
           "component": "Button",
-          "props": { "label": "Back", "variant": "secondary", "back": true }
+          "props": {
+            "label": "Back",
+            "variant": "secondary",
+            "back": true
+          }
         }
       ]
     },
