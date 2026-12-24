@@ -318,6 +318,12 @@ pub fn parse_m3u(r: impl Read) -> Result<M3u> {
                 ..Channel::default()
             };
             (ch.catchup, ch.catchup_days, ch.catchup_source) = crate::catchup::m3u_catchup(&attrs, &catchup_defaults);
+            // A playlist may say a channel isn't to be recorded.
+            let yes = |v: &str| matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes");
+            let no = |v: &str| matches!(v.to_ascii_lowercase().as_str(), "0" | "false" | "no");
+            if yes(a("no-record")) || no(a("recordable")) {
+                ch.no_record = "the playlist says it isn't to be recorded".to_string();
+            }
             ch.language = clip_attr(a("tvg-language"));
             ch.country = clip_attr(a("tvg-country"));
             let shift = catchup_defaults.get("tvg-shift").map(String::as_str).unwrap_or("");

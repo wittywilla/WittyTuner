@@ -8,6 +8,7 @@ What changed in WittyTuner, newest first. What changed before it had a repositor
 ### What's fixed
 
 - **The module's pages and lists load again.** They were empty, saying nothing answers them.
+- **A playlist can say a channel isn't to be recorded** (`no-record="1"` or `recordable="false"` on its line), and Live TV then refuses to record it.
 
 ## 0.6.1
 
