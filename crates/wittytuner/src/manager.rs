@@ -974,7 +974,10 @@ impl Manager {
         let env = self.env("", &BTreeMap::new(), &cfg);
         let found = tokio::time::timeout(SEARCH_LIMIT, discover_capture(&env)).await.unwrap_or_default();
         let have = self.store.with(|s, _| s.tuners.clone());
-        found.into_iter().filter(|f| !have.iter().any(|t| t.driver == f.driver && f.options.iter().all(|(k, v)| t.options.get(k) == Some(v)))).collect()
+        found
+            .into_iter()
+            .filter(|f| !have.iter().any(|t| t.driver == f.driver && f.options.iter().all(|(k, v)| t.options.get(k) == Some(v))))
+            .collect()
     }
 
     /// Adds a capture device picked in its own step, by its key.

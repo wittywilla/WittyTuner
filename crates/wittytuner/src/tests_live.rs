@@ -244,6 +244,8 @@ async fn a_saved_tuner_plays_after_a_restart() {
     r.m.store.flush().unwrap();
     let store = crate::store::Store::open(Some(r.dir.path().join("data"))).unwrap();
     let again = crate::manager::Manager::new(store, r.host.clone(), false);
+    // As the program does at each start: the folders whoever runs the machine named.
+    again.allow_folders([r.dir.path().to_owned()]);
     p.asked.lock().unwrap().clear();
     assert_eq!(again.tuners().iter().map(|x| x.id).collect::<Vec<_>>(), [t]);
     assert_eq!(again.all_channels().iter().map(|c| c.id).collect::<Vec<_>>(), ids);

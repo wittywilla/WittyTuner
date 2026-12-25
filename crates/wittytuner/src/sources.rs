@@ -10,13 +10,13 @@ use crate::{
     manager::{Manager, TunerView},
     routes::app,
 };
-use wittytuner_core::CAPTURE_DRIVERS;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use witty::{
     Cx, Problem,
     module::{SourceAnswer, SourceRequest},
 };
+use wittytuner_core::CAPTURE_DRIVERS;
 use wittytuner_core::Driver;
 
 /// The tuners.
@@ -293,7 +293,10 @@ impl Manager {
                     .collect();
                 let kinds = self.drivers().await;
                 rows.extend(
-                    kinds.iter().filter(|d| d.available && !d.planned && CAPTURE_DRIVERS.contains(&d.id.as_str())).map(|d| driver_row(d, setup)),
+                    kinds
+                        .iter()
+                        .filter(|d| d.available && !d.planned && CAPTURE_DRIVERS.contains(&d.id.as_str()))
+                        .map(|d| driver_row(d, setup)),
                 );
                 rows
             }
@@ -408,12 +411,8 @@ impl Manager {
         let sid = id.to_string();
         let kinds = self.kinds().await;
         let kind = kinds.get(&t.driver).map_or_else(|| t.driver.clone(), |k| k.0.clone());
-        let mut head = row(
-            "state",
-            &t.name,
-            &format!("{kind}{}", if t.detail.is_empty() { String::new() } else { format!(", {}", t.detail) }),
-            "tv",
-        );
+        let mut head =
+            row("state", &t.name, &format!("{kind}{}", if t.detail.is_empty() { String::new() } else { format!(", {}", t.detail) }), "tv");
         head.insert("trailing".into(), json!(state_word(&t)));
         let mut rows = vec![head];
         if !t.last_error.is_empty() {
