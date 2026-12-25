@@ -3,6 +3,10 @@
 What changed in WittyTuner, newest first. What changed before it had a repository of its own is in the
 [WittyMediaServer changelog](https://github.com/wittywilla/WittyMediaServer/blob/master/CHANGELOG.md).
 
+## Unreleased
+
+- Adding a tuner no longer asks you to fill in a setting that already has a usual value.
+
 ## 0.10.0
 
 ### What's fixed
