@@ -16,6 +16,11 @@
       "capability": "features.provide",
       "features": ["tv.tuner"],
       "why": "Gives the tests channels to open."
+    },
+    {
+      "capability": "features.use",
+      "features": ["tv.tuner"],
+      "why": "The tests ask for channels as another module would."
     }
   ],
   "processes": {

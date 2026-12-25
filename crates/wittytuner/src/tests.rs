@@ -369,6 +369,8 @@ async fn channels_are_matched_to_the_guide_and_a_manual_match_is_remembered() {
             until: "0".into(),
         },
     ];
+    // The host's guide ids changed under the module here, so what it remembered of them goes, as after a fetch.
+    r.m.drop_cache();
     let n = r.m.auto_match().await.unwrap();
     assert!(n >= 1, "{n}");
     let rows = r.m.channel_rows(id).unwrap();
