@@ -532,11 +532,12 @@ pub fn new_source(driver: &str, mut cfg: Config, env: Env) -> Result<Box<dyn Sou
             return Err(Error::msg(format!("{} is not available here: {}", d.name, d.note)));
         }
         for f in &d.fields {
+            // A field left empty takes its default, a required one too.
+            if cfg.opt(&f.key).trim().is_empty() && !f.default.is_empty() {
+                cfg.options.insert(f.key.clone(), f.default.clone());
+            }
             if f.required && cfg.opt(&f.key).trim().is_empty() {
                 return Err(Error::msg(format!("{}: fill in {}", d.name, f.label)));
-            }
-            if cfg.opt(&f.key).is_empty() && !f.default.is_empty() {
-                cfg.options.insert(f.key.clone(), f.default.clone());
             }
         }
         if cfg.name.len() > 200 {
