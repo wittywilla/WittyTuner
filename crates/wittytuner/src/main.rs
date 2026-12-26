@@ -3,7 +3,7 @@
 
 //! WittyTuner, a module for WittyMediaServer (module API 7): the live TV tuners and playlists, and their
 //! channels. WittyTV watches, records and shows them through `tv.tuner`, and takes the guide this module
-//! reads through `tv.guide.ingest`. Idle costs nothing: no timer runs when nothing is tuned.
+//! reads through `tv.guide.ingest`; without it, a plain list here plays them (`watch.rs`). Idle costs nothing: no timer runs when nothing is tuned.
 
 mod admin;
 mod alternatives;
@@ -33,6 +33,9 @@ mod tests_host;
 mod tests_live;
 #[cfg(test)]
 mod tests_playing;
+#[cfg(test)]
+mod tests_watch;
+mod watch;
 
 /// The module: what `main` runs, and what the host test runs as its child.
 fn module() -> witty::Module {
@@ -69,6 +72,8 @@ fn module() -> witty::Module {
         .feature(n, "recheck", feature::recheck)
         .feature(n, "note", feature::note)
         .feature(n, "status", feature::status)
+        .play(watch::play)
+        .source(short(sources::WATCH), src(sources::WATCH))
         .job("guide-refresh", routes::guide_job)
         .job("channels-refresh", routes::refresh_job)
         .job("channels-health", routes::health_job)
