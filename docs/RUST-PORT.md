@@ -7,7 +7,7 @@ temporary folder); nothing plays sound, touches a real tuner or a media folder, 
 ## Build facts
 
 - HTTP clients use rustls with `ring` only (no aws-lc), so the crate builds for Windows without a C toolchain.
-- `cargo check --target x86_64-pc-windows-msvc` cannot complete on the Mac (`ring` needs a Windows-targeting clang). Windows CI or `windows-pc` has to confirm it.
+- `cargo check --target x86_64-pc-windows-msvc` cannot complete on the Mac (`ring` needs a Windows-targeting clang). Windows CI or a Windows PC has to confirm it.
 - `crates/faketuner` is a `tv.tuner` module for tests of whoever watches through it. Its folder is `crates/faketuner/module`. Releases build only the `wittytuner` program, so it is never packaged.
 - The contract examples for `tv.tuner` `open` and `recheck` name a channel and a slot the `witty test` harness has not created, so they answer `not-found`. This is a fixture gap, not a module fault.
 
