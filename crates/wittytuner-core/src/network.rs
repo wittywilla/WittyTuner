@@ -748,7 +748,7 @@ pub(crate) async fn probe_devices(_env: &Env, mut hosts: Vec<String>) -> Vec<Fou
     let probes = hosts.iter().map(|h| {
         let (client, slots, h) = (client.clone(), slots.clone(), h.clone());
         async move {
-            let Ok(_permit) = slots.acquire().await else { return Err(Error::msg("cancelled")) };
+            let Ok(_permit) = slots.acquire().await else { return Err(Error::msg("canceled")) };
             tokio::time::timeout(Duration::from_secs(2), discover_device(&client, &h))
                 .await
                 .unwrap_or_else(|_| Err(Error::msg("timed out")))

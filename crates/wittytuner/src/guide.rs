@@ -166,7 +166,7 @@ impl Manager {
                 let warning = if g.last_fetch.is_some_and(|f| t - f > STALE_AFTER) && !g.last_error.is_empty() {
                     "This guide hasn't been read for over two days, and the last try failed."
                 } else if g.last_fetch.is_some() && until.is_some_and(|u| u < t + 12 * 3600) {
-                    "This guide's programmes run out within 12 hours. It may have stopped being updated."
+                    "This guide's programs run out within 12 hours. It may have stopped being updated."
                 } else {
                     ""
                 };
@@ -307,7 +307,7 @@ impl Manager {
             tokio::time::timeout(MAX_TIME, self.push_guide(&g)).await.unwrap_or_else(|_| Err(Fail::bad("the guide took too long to read")));
         lock(&self.fetching).remove(&id);
         let said = match &r {
-            Ok(n) => format!("{n} programmes"),
+            Ok(n) => format!("{n} programs"),
             Err(e) => e.words(),
         };
         self.host.task_end(task, r.is_ok(), &said).await;

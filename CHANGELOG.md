@@ -8,6 +8,10 @@ What changed in WittyTuner, newest first. What changed before it had a repositor
 - **Live TV and tuners is in Settings**, for administrators, and no longer in the main menu.
 - **Without WittyTV, there is a plain Live TV page** that lists the channels and plays them. Profiles with limits don't get it: without a guide, nobody can say what is suitable. For this the module may now ask the server to make streams.
 - **With no tuner yet, Live TV and tuners starts with what was found and how to add one**, without rows of zeros or empty lists.
+- **Turning the demo tuner on counts at once**: adding it right after no longer says it is off. Other changed settings count at once too.
+- A demo tuner that was just added or saved no longer shows "Not working" because its port was still taken.
+- When adding a tuner by kind, a network tuner and a playlist come first.
+- The words are American English throughout ("antenna", "program").
 - "External TV backend" is now called "Another TV server", and says what it is.
 - Adding a tuner no longer asks you to fill in a setting that already has a usual value.
 

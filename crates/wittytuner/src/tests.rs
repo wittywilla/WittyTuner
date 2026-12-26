@@ -28,6 +28,10 @@ pub(crate) struct Fake {
     pub(crate) no_guide: Mutex<bool>,
     pub(crate) changed: Mutex<u32>,
     pub(crate) demo: bool,
+    /// The owner turning the demo tuner on while the module runs.
+    pub(crate) turned_on: std::sync::atomic::AtomicBool,
+    /// The server not answering for the settings.
+    pub(crate) deaf: std::sync::atomic::AtomicBool,
     pub(crate) tools: Tools,
 }
 
@@ -53,8 +57,12 @@ impl Host for Fake {
     async fn tools(&self) -> Tools {
         self.tools.clone()
     }
-    async fn prefs(&self) -> Prefs {
-        Prefs { demo: self.demo, ..Prefs::default() }
+    async fn prefs(&self) -> Option<Prefs> {
+        use std::sync::atomic::Ordering::Relaxed;
+        if self.deaf.load(Relaxed) {
+            return None;
+        }
+        Some(Prefs { demo: self.demo || self.turned_on.load(Relaxed), ..Default::default() })
     }
 }
 
@@ -421,6 +429,38 @@ async fn with_no_tuner_there_is_nothing_but_ways_to_add_one() {
         let s = page["sections"].as_array().unwrap().iter().find(|s| s["id"] == id).unwrap();
         assert_eq!(s["props"]["empty"], "hide", "{id}");
     }
+}
+
+#[tokio::test]
+async fn turning_the_demo_tuner_on_counts_at_once() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let r = rig();
+    // A page was drawn before the setting changed.
+    assert!(r.m.drivers().await.iter().any(|d| d.id == "demo" && !d.available));
+    assert!(r.m.found().await.iter().all(|f| f.driver != "demo"));
+    r.host.turned_on.store(true, Relaxed);
+    assert!(r.m.found().await.iter().any(|f| f.driver == "demo"));
+    let t = r.m.create("demo", "Demo", BTreeMap::new(), true, 0).await.unwrap();
+    assert_eq!(t.last_error, "");
+    assert!(t.channels > 0);
+    // Saving its settings lets go of the device and takes it up again.
+    r.m.update(t.id, Some("Demo 2"), None, None, None).await.unwrap();
+    r.m.refresh(t.id).await.unwrap();
+    assert_eq!(r.m.tuner(t.id).unwrap().last_error, "");
+    // A server that doesn't answer is not taken to have turned it off.
+    r.host.deaf.store(true, Relaxed);
+    assert!(r.m.drivers().await.iter().any(|d| d.id == "demo" && d.available));
+    r.m.close().await;
+}
+
+#[tokio::test]
+async fn the_usual_kinds_of_tuner_come_first() {
+    let r = rig();
+    let rows = rows_of(&r, sources::DRIVERS, &req(&[])).await;
+    assert_eq!(
+        rows.iter().take(3).map(|x| x["id"].as_str().unwrap()).collect::<Vec<_>>(),
+        ["driver-network", "driver-iptv", "driver-xtream"]
+    );
 }
 
 #[tokio::test]

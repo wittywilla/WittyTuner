@@ -636,7 +636,7 @@
           "id": "intro",
           "component": "Text",
           "props": {
-            "text": "Live TV gets its channels from a tuner (for aerial, cable or satellite) or from a playlist. Add one that was found on your network, or choose its kind under Add a tuner. Encrypted channels can't be played here."
+            "text": "Live TV gets its channels from a tuner (for antenna, cable or satellite) or from a playlist. Add one that was found on your network, or choose its kind under Add a tuner. Encrypted channels can't be played here."
           },
           "when": {
             "admin": true
@@ -1410,7 +1410,7 @@
       "title": "Guide for {name}",
       "icon": "guide",
       "scope": "wittytuner",
-      "description": "Setup step 5 of 6: where the programme guide comes from.",
+      "description": "Setup step 5 of 6: where the program guide comes from.",
       "sections": [
         {
           "id": "owner-only",
