@@ -73,7 +73,7 @@ pub fn may_watch(person: Option<&Person>, guide: Result<(), u16>) -> Result<&Per
         return Err(forbidden("Channels are watched in WittyTV"));
     }
     let limited = person.limited || person.max_age.is_some() || !person.channels_off.is_empty();
-    if limited && !person.admin {
+    if limited {
         return Err(forbidden("Live TV isn't available for this profile: without a guide, nobody can say what is suitable"));
     }
     Ok(person)

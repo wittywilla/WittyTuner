@@ -34,7 +34,11 @@ fn a_profile_with_any_limit_watches_nothing() {
     let limits: [fn(&mut Person); 3] =
         [|p| p.limited = true, |p| p.max_age = Some(18), |p| p.channels_off = vec![PersonChannelsOff::Tuner]];
     for limit in limits {
-        assert_eq!(may_watch(Some(&person(limit)), Err(404)).unwrap_err().status, 403);
+        let mut p = person(limit);
+        assert_eq!(may_watch(Some(&p), Err(404)).unwrap_err().status, 403);
+        // A limit on an administrator's own profile holds too.
+        p.admin = true;
+        assert_eq!(may_watch(Some(&p), Err(404)).unwrap_err().status, 403);
     }
 }
 
