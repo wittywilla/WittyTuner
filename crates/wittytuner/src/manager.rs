@@ -176,7 +176,7 @@ pub struct Manager {
     pub(crate) fetching: Mutex<HashSet<i64>>,
     /// What trying a channel found last, per tuner, for the setup's try step.
     pub(crate) tries: Mutex<HashMap<i64, crate::check::TestResult>>,
-    pub(crate) found: Mutex<(Option<Instant>, Vec<Found>)>,
+    pub(crate) found: Mutex<(Option<(Instant, bool)>, Vec<Found>)>,
     /// Whether the last search was stopped for taking too long.
     pub(crate) search_late: AtomicBool,
     /// The folders a page may name files in (`files.rs`).
