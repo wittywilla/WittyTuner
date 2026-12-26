@@ -636,7 +636,7 @@
           "id": "intro",
           "component": "Text",
           "props": {
-            "text": "Tuners and playlists give WittyTV its channels. Encrypted channels can't be played here."
+            "text": "Tuners and playlists give Live TV its channels. Encrypted channels can't be played here."
           },
           "when": {
             "admin": true
