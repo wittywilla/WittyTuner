@@ -27,6 +27,7 @@ use witty::{
 use wittytuner_core::ChannelView;
 
 /// The page that lists the channels to watch, in the menu only where WittyTV isn't.
+#[cfg(test)]
 pub const PAGE_WATCH: &str = "wittytuner-watch";
 /// How far back a viewer can go, in seconds.
 const WINDOW: f64 = 600.0;
