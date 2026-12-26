@@ -3,12 +3,32 @@
   "sdui": 9,
   "module": "wittytuner",
   "theme": {
-    "label": "Live TV & tuners",
+    "label": "Live TV and tuners",
     "tokens": {
       "accent": "#2668B0"
     }
   },
   "sources": [
+    {
+      "type": "wittytuner.watch",
+      "label": "Channels to watch",
+      "description": "Every channel that can be watched, by number, each playing when pressed. Empty where WittyTV is installed.",
+      "icon": "live",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "params": [
+        {
+          "name": "q",
+          "type": "string",
+          "label": "Search",
+          "help": "Part of a name or number."
+        }
+      ],
+      "title": "Channels"
+    },
     {
       "type": "wittytuner.tuners",
       "label": "Tuners",
@@ -543,25 +563,60 @@
   ],
   "navigation": [
     {
-      "id": "wittytuner",
-      "label": "Live TV & tuners",
-      "icon": "tv",
+      "id": "wittytuner-watch",
+      "label": "Live TV",
+      "icon": "live",
       "type": "page",
-      "page": "wittytuner",
-      "placement": {
-        "desktop": "more",
-        "phone": "more",
-        "tablet": "more",
-        "tv": "more",
-        "web": "more"
+      "page": "wittytuner-watch",
+      "when": {
+        "can": "liveTv",
+        "not": {
+          "module": "wittytv"
+        }
       }
     }
   ],
   "pages": [
     {
+      "id": "wittytuner-watch",
+      "kind": "custom",
+      "title": "Live TV",
+      "icon": "live",
+      "scope": "wittytuner",
+      "description": "The channels to watch where WittyTV isn't installed, by number.",
+      "sections": [
+        {
+          "id": "channels",
+          "component": "List",
+          "props": {
+            "empty": "message",
+            "emptyText": "There are no channels to watch here.",
+            "focusable": true,
+            "title": "Channels"
+          },
+          "source": {
+            "type": "wittytuner.watch"
+          }
+        },
+        {
+          "id": "setup",
+          "component": "Button",
+          "props": {
+            "icon": "settings",
+            "label": "Live TV and tuners",
+            "to": "/page/wittytuner",
+            "variant": "secondary"
+          },
+          "when": {
+            "admin": true
+          }
+        }
+      ]
+    },
+    {
       "id": "wittytuner",
       "kind": "custom",
-      "title": "Live TV & tuners",
+      "title": "Live TV and tuners",
       "icon": "tv",
       "scope": "wittytuner",
       "description": "Tuners and playlists, the ones found on the network to add with a press, the kinds that can be added by hand, and the guide sources. Administrators only.",
@@ -581,7 +636,7 @@
           "id": "intro",
           "component": "Text",
           "props": {
-            "text": "Tuners and playlists give WittyTV its channels. Encrypted channels can't be played here."
+            "text": "Tuners and playlists give Live TV its channels. Encrypted channels can't be played here."
           },
           "when": {
             "admin": true
@@ -1524,7 +1579,7 @@
           "id": "open",
           "component": "Button",
           "props": {
-            "label": "Open Live TV & tuners",
+            "label": "Open Live TV and tuners",
             "variant": "secondary",
             "to": "/page/wittytuner"
           },

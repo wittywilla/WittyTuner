@@ -170,6 +170,8 @@ pub struct Manager {
     pub(crate) ups: Arc<crate::share::Upstreams>,
     pub(crate) share: Mutex<crate::share::ShareLimits>,
     pub(crate) seq: AtomicU64,
+    /// The streams started for people who watch here, without WittyTV.
+    pub(crate) watching: Mutex<Vec<crate::watch::Kept>>,
     pub(crate) guide_cache: Mutex<Option<(Instant, Arc<crate::guide::GuideIndex>)>>,
     pub(crate) fetching: Mutex<HashSet<i64>>,
     /// What trying a channel found last, per tuner, for the setup's try step.
@@ -237,6 +239,7 @@ impl Manager {
             ups: Arc::default(),
             share: Mutex::default(),
             seq: AtomicU64::new(1),
+            watching: Mutex::default(),
             guide_cache: Mutex::default(),
             fetching: Mutex::default(),
             tries: Mutex::default(),

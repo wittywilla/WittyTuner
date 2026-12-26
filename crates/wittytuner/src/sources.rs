@@ -42,6 +42,8 @@ pub const REVIEW: &str = "wittytuner.review";
 /// What encrypted channels are.
 pub const HELP: &str = "wittytuner.help";
 
+/// The channels to watch, where WittyTV isn't.
+pub const WATCH: &str = "wittytuner.watch";
 /// What the tuners add up to.
 pub const OVERVIEW: &str = "wittytuner.overview";
 /// The ways to narrow a tuner's channels.
@@ -574,6 +576,14 @@ fn driver_row(d: &Driver, setup: bool) -> Row {
 
 /// Gives an SDUI source its rows.
 pub async fn source(cx: Cx, name: &'static str, req: SourceRequest) -> Result<SourceAnswer, Problem> {
+    if name == WATCH {
+        // For everyone who may watch; to anyone else there is nothing in it.
+        let rows = match crate::watch::allowed(&cx).await {
+            true => app(Some(&cx))?.watch_rows(&param(&req, "q")),
+            false => Vec::new(),
+        };
+        return Ok(page(&req, rows));
+    }
     if name != HELP && !cx.person().is_some_and(|p| p.admin) {
         return Ok(SourceAnswer::default());
     }

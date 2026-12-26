@@ -398,6 +398,7 @@ pub fn router() -> Router {
         .route("/channels/{id}/enabled", put(enable_one))
         .route("/channels/{id}/check", post(check_channel))
         .route("/channels/{id}/guide", put(set_match))
+        .route("/channels/{id}/live.m3u8", get(crate::watch::playlist))
         .route("/duplicates", get(duplicates))
         .route("/guides", get(guides).post(add_guide))
         .route("/guides/review", get(review))

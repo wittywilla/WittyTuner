@@ -58,6 +58,10 @@
       "why": "Hands the guide it reads to WittyTV, which keeps the programmes, and learns which channels it matched."
     },
     {
+      "capability": "transcode",
+      "why": "Plays a channel in the app's own player when WittyTV isn't installed."
+    },
+    {
       "capability": "tasks",
       "why": "Shows channel scans and guide reads on the server's Tasks page."
     },
@@ -115,6 +119,26 @@
     ]
   },
   "extends": {
+    "menus": [
+      {
+        "id": "channels",
+        "menu": "admin",
+        "label": "Live TV and tuners",
+        "icon": "tv",
+        "admin": true,
+        "run": {
+          "page": "wittytuner"
+        }
+      }
+    ],
+    "players": [
+      {
+        "mediaKinds": [
+          "tv-channel"
+        ],
+        "open": true
+      }
+    ],
     "jobs": [
       {
         "id": "guide-refresh",
