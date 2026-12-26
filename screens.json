@@ -636,7 +636,7 @@
           "id": "intro",
           "component": "Text",
           "props": {
-            "text": "Tuners and playlists give Live TV its channels. Encrypted channels can't be played here."
+            "text": "Live TV gets its channels from a tuner (for aerial, cable or satellite) or from a playlist. Add one that was found on your network, or choose its kind under Add a tuner. Encrypted channels can't be played here."
           },
           "when": {
             "admin": true
@@ -646,8 +646,7 @@
           "id": "overview",
           "component": "List",
           "props": {
-            "empty": "message",
-            "emptyText": "Nothing to count yet.",
+            "empty": "hide",
             "focusable": true,
             "title": "Overview"
           },
@@ -662,8 +661,7 @@
           "id": "tuners",
           "component": "List",
           "props": {
-            "empty": "message",
-            "emptyText": "No tuners yet. Add one below, or pick one that was found.",
+            "empty": "hide",
             "focusable": true,
             "title": "Tuners"
           },
@@ -679,7 +677,7 @@
           "component": "List",
           "props": {
             "empty": "message",
-            "emptyText": "No tuner found on the network. Check that it is switched on and on the same network as this server, or add it by hand below.",
+            "emptyText": "No tuner found on the network. Check that it is switched on and on the same network as this server, or choose its kind under Add a tuner.",
             "focusable": true,
             "title": "Found on this network"
           },
@@ -710,8 +708,7 @@
           "id": "guides",
           "component": "List",
           "props": {
-            "empty": "message",
-            "emptyText": "No guide sources yet.",
+            "empty": "hide",
             "focusable": true,
             "title": "Guide sources"
           },
@@ -726,8 +723,7 @@
           "id": "review",
           "component": "List",
           "props": {
-            "empty": "message",
-            "emptyText": "No channels wait for a guide match.",
+            "empty": "hide",
             "focusable": true,
             "title": "Channels to match"
           },
@@ -1088,8 +1084,7 @@
           "id": "mine",
           "component": "List",
           "props": {
-            "empty": "message",
-            "emptyText": "No tuners added yet.",
+            "empty": "hide",
             "focusable": true,
             "title": "Continue with a tuner you added"
           },
@@ -1247,8 +1242,7 @@
           "id": "mine",
           "component": "List",
           "props": {
-            "empty": "message",
-            "emptyText": "Nothing added yet.",
+            "empty": "hide",
             "focusable": true,
             "title": "Added so far: continue with one"
           },

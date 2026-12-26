@@ -27,11 +27,16 @@ const MAX_PLAYLIST: usize = 64 << 20;
 pub fn drivers() -> Vec<Driver> {
     vec![Driver::new(
         "backend",
-        "External TV backend",
+        "Another TV server",
         "mock",
-        "A TV server you already run, over an open protocol: an HTTP API with an M3U channel list and XMLTV guide, or SVDRP.",
+        "TV software you already run, here or on another computer, that has its own tuners. Its channels are taken over the network.",
         vec![
-            Field::new("protocol", "Protocol", "select").required().default_value("http-m3u").options(&["http-m3u", "svdrp"]),
+            Field::new("protocol", "How it shares its channels", "select")
+                .required()
+                .default_value("http-m3u")
+                .options(&["http-m3u", "svdrp"])
+                .labels(&["A channel list on a web address (M3U)", "SVDRP"])
+                .help("The TV server's own settings or manual say which it offers."),
             Field::new("address", "Server address", "text").required().help("http://host:port for HTTP; host for SVDRP."),
             Field::new("username", "User name", "text"),
             Field::new("password", "Password", "password"),
@@ -86,8 +91,8 @@ impl Backend {
         let addr = if self.host.contains(':') { format!("[{}]:{port}", self.host) } else { format!("{}:{port}", self.host) };
         let conn = match timeout(Duration::from_secs(8), TcpStream::connect(&addr)).await {
             Ok(Ok(c)) => c,
-            Ok(Err(e)) => return Err(Error::msg(format!("the backend could not be reached: {e}"))),
-            Err(_) => return Err(Error::msg("the backend could not be reached: i/o timeout")),
+            Ok(Err(e)) => return Err(Error::msg(format!("the TV server could not be reached: {e}"))),
+            Err(_) => return Err(Error::msg("the TV server could not be reached: i/o timeout")),
         };
         let stream_port = first_non_empty(&[self.cfg.opt("streamPort"), "3000"]);
         let host = self.host.clone();
@@ -156,13 +161,13 @@ impl Source for Backend {
         for (k, v) in self.headers() {
             req = req.header(k, v);
         }
-        let res = req.send().await.map_err(|e| Error::msg(format!("the backend could not be reached: {}", reqwest_error(&e))))?;
+        let res = req.send().await.map_err(|e| Error::msg(format!("the TV server could not be reached: {}", reqwest_error(&e))))?;
         let status = res.status();
         if status.as_u16() == 401 || status.as_u16() == 403 {
-            return Err(Error::msg("the backend refused the user name and password"));
+            return Err(Error::msg("the TV server refused the user name and password"));
         }
         if status.as_u16() != 200 {
-            return Err(Error::msg(format!("the backend answered {status}")));
+            return Err(Error::msg(format!("the TV server answered {status}")));
         }
         let body = read_limited(res, MAX_PLAYLIST).await?;
         let m = parse_m3u(&body[..])?;
@@ -170,7 +175,7 @@ impl Source for Backend {
         let base_host = base.as_ref().map(hostname).unwrap_or_default();
         let mut out = Vec::with_capacity(m.entries.len());
         for e in m.entries {
-            // Stream addresses must stay on the backend's own host; those from a playlist with embedded
+            // Stream addresses must stay on the TV server's own host; those from a playlist with embedded
             // passwords are not kept in that form.
             let Ok(mut u) = Url::parse(&e.url) else { continue };
             if hostname(&u) != base_host {
@@ -183,7 +188,7 @@ impl Source for Backend {
             out.push(c);
         }
         if out.is_empty() {
-            return Err(Error::msg("no channels came from the backend"));
+            return Err(Error::msg("no channels came from the TV server"));
         }
         Ok(out)
     }
@@ -207,7 +212,7 @@ impl Source for Backend {
         }
         let host = if self.host.is_empty() { Url::parse(&self.base).map(|b| hostname(&b)).map_err(Error::msg)? } else { self.host.clone() };
         if !hostname(&u).eq_ignore_ascii_case(&host) {
-            return Err(Error::msg("streams stay on the backend's own host"));
+            return Err(Error::msg("streams stay on the TV server's own host"));
         }
         Ok(())
     }
@@ -216,7 +221,9 @@ impl Source for Backend {
 /// Reads at most `limit` bytes of a response body, as the Go code did with a limited reader.
 async fn read_limited(mut res: reqwest::Response, limit: usize) -> Result<Vec<u8>> {
     let mut body = Vec::new();
-    while let Some(chunk) = res.chunk().await.map_err(|e| Error::msg(format!("the backend could not be reached: {}", reqwest_error(&e))))? {
+    while let Some(chunk) =
+        res.chunk().await.map_err(|e| Error::msg(format!("the TV server could not be reached: {}", reqwest_error(&e))))?
+    {
         let room = limit - body.len();
         if chunk.len() >= room {
             body.extend_from_slice(&chunk[..room]);
@@ -268,7 +275,7 @@ pub fn parse_svdrp_channel(s: &str, host: &str, port: &str) -> Option<Channel> {
         ..Default::default()
     };
     if f[8] != "0" && !f[8].is_empty() {
-        c.encrypted = "the backend lists a conditional access system for it".into();
+        c.encrypted = "the TV server lists a conditional access system for it".into();
     }
     if f[5] == "0" {
         c.radio = true;
