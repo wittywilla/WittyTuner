@@ -22,7 +22,7 @@ use async_trait::async_trait;
 use bytes::{Bytes, BytesMut};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 
 use crate::error::{Error, Result};
 use crate::programs::Programs;
@@ -223,7 +223,10 @@ struct DevState {
 pub struct DemoDev {
     port: String,
     state: Mutex<DevState>,
+    /// Said when it has ended.
     stop: watch::Sender<bool>,
+    /// Says the last user let go.
+    idle: Notify,
     discovery: bool,
 }
 
@@ -277,7 +280,8 @@ pub fn demo_device(o: &HashMap<String, String>, env: &Env) -> Result<Arc<DemoDev
     }
     let programs = env_programs(env);
     let mut devs = devices();
-    if let Some(d) = devs.get(&port) {
+    // One whose runtime has gone serves nobody: a new one takes its place.
+    if let Some(d) = devs.get(&port).filter(|d| !d.stop.is_closed()) {
         let mut st = d.state.lock().unwrap_or_else(|p| p.into_inner());
         st.set = set;
         st.users += 1;
@@ -301,6 +305,7 @@ pub fn demo_device(o: &HashMap<String, String>, env: &Env) -> Result<Arc<DemoDev
         port: port.clone(),
         state: Mutex::new(DevState { set, users: 1, programs: Some(programs), ..Default::default() }),
         stop,
+        idle: Notify::new(),
         discovery: udp.is_some(),
     });
     tokio::spawn(serve(dev.clone(), ln, rx.clone()));
@@ -332,19 +337,15 @@ impl DemoDev {
         self.state.lock().unwrap_or_else(|p| p.into_inner()).set.clone()
     }
 
-    /// Lets go of the device; the last one stops it.
+    /// Lets go of the device; the last one stops it. It stops a moment later, and is taken up again as it is
+    /// when asked for meanwhile: its port is never asked for while it still holds it.
     pub fn release(&self) {
-        let mut devs = devices();
-        let last = {
-            let mut st = self.state.lock().unwrap_or_else(|p| p.into_inner());
-            st.users -= 1;
-            st.users <= 0
-        };
-        if !last {
-            return;
+        let _devs = devices();
+        let mut st = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        st.users -= 1;
+        if st.users <= 0 {
+            self.idle.notify_one();
         }
-        devs.remove(&self.port);
-        let _ = self.stop.send(true);
     }
 
     fn channels(&self) -> Vec<DemoChannel> {
@@ -519,22 +520,34 @@ async fn answer_discovery(dev: Arc<DemoDev>, sock: UdpSocket, mut stop: watch::R
 // The HTTP side
 // ---------------------------------------------------------------------------------------------------------
 
-async fn serve(dev: Arc<DemoDev>, ln: TcpListener, mut stop: watch::Receiver<bool>) {
+async fn serve(dev: Arc<DemoDev>, ln: TcpListener, stop: watch::Receiver<bool>) {
     loop {
-        tokio::select! {
-            _ = stop.changed() => return,
-            r = ln.accept() => {
-                let Ok((conn, from)) = r else { continue };
-                let (dev, stop) = (dev.clone(), stop.clone());
-                tokio::spawn(async move {
-                    let mut stop2 = stop.clone();
-                    tokio::select! {
-                        _ = stop2.changed() => {}
-                        _ = handle(dev, conn, from, stop) => {}
-                    }
-                });
+        let r = tokio::select! {
+            _ = dev.idle.notified() => None,
+            r = ln.accept() => Some(r),
+        };
+        let Some(r) = r else {
+            let mut devs = devices();
+            if dev.state.lock().unwrap_or_else(|p| p.into_inner()).users > 0 {
+                continue;
             }
-        }
+            // The port is free before anyone can find the device gone.
+            drop(ln);
+            if devs.get(&dev.port).is_some_and(|d| Arc::ptr_eq(d, &dev)) {
+                devs.remove(&dev.port);
+            }
+            let _ = dev.stop.send(true);
+            return;
+        };
+        let Ok((conn, from)) = r else { continue };
+        let (dev, stop) = (dev.clone(), stop.clone());
+        tokio::spawn(async move {
+            let mut stop2 = stop.clone();
+            tokio::select! {
+                _ = stop2.changed() => {}
+                _ = handle(dev, conn, from, stop) => {}
+            }
+        });
     }
 }
 

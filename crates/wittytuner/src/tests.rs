@@ -443,6 +443,10 @@ async fn turning_the_demo_tuner_on_counts_at_once() {
     let t = r.m.create("demo", "Demo", BTreeMap::new(), true, 0).await.unwrap();
     assert_eq!(t.last_error, "");
     assert!(t.channels > 0);
+    // Saving its settings lets go of the device and takes it up again.
+    r.m.update(t.id, Some("Demo 2"), None, None, None).await.unwrap();
+    r.m.refresh(t.id).await.unwrap();
+    assert_eq!(r.m.tuner(t.id).unwrap().last_error, "");
     // A server that doesn't answer is not taken to have turned it off.
     r.host.deaf.store(true, Relaxed);
     assert!(r.m.drivers().await.iter().any(|d| d.id == "demo" && d.available));
