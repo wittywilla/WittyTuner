@@ -59,7 +59,7 @@
     },
     {
       "capability": "transcode",
-      "why": "Plays a channel in the app's own player when WittyTV isn't installed."
+      "why": "To play a TV channel in the normal player when WittyTV isn't installed."
     },
     {
       "capability": "tasks",
