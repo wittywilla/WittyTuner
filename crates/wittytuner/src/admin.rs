@@ -203,6 +203,10 @@ impl Manager {
     pub async fn overview_rows(&self) -> Vec<Row> {
         let o = self.overview().await;
         let mut rows = Vec::new();
+        // With no tuner there is nothing to count, and rows of zeros would only be in the way.
+        if o.tuners == 0 {
+            return rows;
+        }
         let mut r = row(
             "tuners",
             &plural(o.tuners, "tuner or playlist", "tuners and playlists"),

@@ -408,6 +408,22 @@ async fn the_demo_tuner_is_off_until_the_owner_allows_it() {
 }
 
 #[tokio::test]
+async fn with_no_tuner_there_is_nothing_but_ways_to_add_one() {
+    let r = rig();
+    for s in [sources::OVERVIEW, sources::TUNERS, sources::GUIDES, sources::REVIEW, sources::SETUP_TUNERS] {
+        assert!(rows_of(&r, s, &req(&[])).await.is_empty(), "{s}");
+    }
+    assert!(!rows_of(&r, sources::DRIVERS, &req(&[])).await.is_empty());
+    // Those sections are left out altogether, not shown with words about being empty.
+    let screens: Value = serde_json::from_str(include_str!("../../../screens.json")).unwrap();
+    let page = screens["pages"].as_array().unwrap().iter().find(|p| p["id"] == "wittytuner").unwrap();
+    for id in ["overview", "tuners", "guides", "review"] {
+        let s = page["sections"].as_array().unwrap().iter().find(|s| s["id"] == id).unwrap();
+        assert_eq!(s["props"]["empty"], "hide", "{id}");
+    }
+}
+
+#[tokio::test]
 async fn the_screens_rows_draw_and_every_command_exists() {
     let r = rig();
     let id = r.tuner().await;

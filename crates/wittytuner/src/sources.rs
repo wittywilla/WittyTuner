@@ -315,47 +315,51 @@ impl Manager {
                 }
                 self.channel_list(param(req, "tuner").parse().unwrap_or(0), &param(req, "q"), &f)
             }
-            GUIDES => std::iter::once({
-                let mut r = row(
-                    "automatch",
-                    "Match channels to the guide",
-                    "Finds each channel's guide listing by its name, number and call sign.",
-                    "guide",
-                );
-                command(&mut r, CMD_AUTOMATCH, "all", json!({}), "");
-                r
-            })
-            .chain(
-                self.guides()
-                    .await
-                    .iter()
-                    .map(|g| {
-                        let sub = if !g.warning.is_empty() {
-                            g.warning.clone()
-                        } else if !g.last_error.is_empty() {
-                            g.last_error.clone()
-                        } else {
-                            format!("{} programmes, {}", g.programmes, g.place)
-                        };
-                        let mut r = row(&format!("guide-{}", g.id), &g.name, &sub, "guide");
-                        if g.tuner_id.is_none() {
-                            command(
-                                &mut r,
-                                CMD_GUIDE_REMOVE,
-                                &g.id.to_string(),
-                                json!({}),
-                                &format!("Remove the guide source {}?", g.name),
-                            );
-                            r.insert("trailing".into(), json!("Remove"));
-                        } else {
-                            command(&mut r, CMD_GUIDE_REFRESH, &g.id.to_string(), json!({}), "");
-                            r.insert("trailing".into(), json!("Read now"));
-                        }
-                        r
-                    })
-                    .collect::<Vec<_>>(),
-            )
-            .collect(),
+            // With no tuner there is nothing to match; the guide sources there are can still be removed.
+            GUIDES => (!self.tuners().is_empty())
+                .then(|| {
+                    let mut r = row(
+                        "automatch",
+                        "Match channels to the guide",
+                        "Finds each channel's guide listing by its name, number and call sign.",
+                        "guide",
+                    );
+                    command(&mut r, CMD_AUTOMATCH, "all", json!({}), "");
+                    r
+                })
+                .into_iter()
+                .chain(
+                    self.guides()
+                        .await
+                        .iter()
+                        .map(|g| {
+                            let sub = if !g.warning.is_empty() {
+                                g.warning.clone()
+                            } else if !g.last_error.is_empty() {
+                                g.last_error.clone()
+                            } else {
+                                format!("{} programmes, {}", g.programmes, g.place)
+                            };
+                            let mut r = row(&format!("guide-{}", g.id), &g.name, &sub, "guide");
+                            if g.tuner_id.is_none() {
+                                command(
+                                    &mut r,
+                                    CMD_GUIDE_REMOVE,
+                                    &g.id.to_string(),
+                                    json!({}),
+                                    &format!("Remove the guide source {}?", g.name),
+                                );
+                                r.insert("trailing".into(), json!("Remove"));
+                            } else {
+                                command(&mut r, CMD_GUIDE_REFRESH, &g.id.to_string(), json!({}), "");
+                                r.insert("trailing".into(), json!("Read now"));
+                            }
+                            r
+                        })
+                        .collect::<Vec<_>>(),
+                )
+                .collect(),
+            REVIEW if self.tuners().is_empty() => Vec::new(),
             REVIEW => match self.review(false, 200).await {
                 Ok(rv) => rv
                     .channels
