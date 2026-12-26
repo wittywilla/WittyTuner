@@ -345,7 +345,7 @@ pub fn parse_m3u(r: impl Read) -> Result<M3u> {
             let l = line.to_lowercase();
             // Licence lines mean a DRM-protected stream.
             if ["license_key", "license_type", "widevine", "playready", "fairplay", "clearkey", "drm"].iter().any(|w| l.contains(w)) {
-                drm = "the playlist lists a DRM licence for it".into();
+                drm = "the playlist lists a DRM license for it".into();
             }
             let (u, r) = m3u_headers(line);
             if !u.is_empty() || !r.is_empty() {

@@ -6,6 +6,6 @@ It is a module of [WittyMediaServer](https://github.com/wittywilla/WittyMediaSer
 
 Encrypted and copy-protected channels are refused. Nothing is decrypted.
 
-## Licence
+## License
 
 WittyTuner is free software under the GNU Affero General Public License v3.0 or later. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

@@ -300,18 +300,24 @@ impl Manager {
         let _ = self.store.flush();
     }
 
-    /// Learns what the machine has (its programs and the owner's settings), at most every ten minutes.
+    /// Learns what the machine has and what its owner set. The programs are looked for at most every ten
+    /// minutes. The settings are asked for every time, so that a change counts at once; when the server doesn't
+    /// answer, the last answer stands.
     pub(crate) async fn learn(&self) -> Cfg {
-        {
-            let c = lock(&self.cfg);
-            if c.learnt.is_some_and(|t| t.elapsed() < Duration::from_secs(600)) {
-                return c.clone();
-            }
-        }
-        let tools = self.host.tools().await;
+        let fresh = lock(&self.cfg).learnt.is_some_and(|t| t.elapsed() < Duration::from_secs(600));
+        let tools = match fresh {
+            true => None,
+            false => Some(self.host.tools().await),
+        };
         let prefs = self.host.prefs().await;
         let mut c = lock(&self.cfg);
-        *c = Cfg { tools, learnt: Some(Instant::now()), prefs };
+        if let Some(tools) = tools {
+            c.tools = tools;
+            c.learnt = Some(Instant::now());
+        }
+        if let Some(prefs) = prefs {
+            c.prefs = prefs;
+        }
         c.clone()
     }
 
@@ -960,14 +966,15 @@ impl Manager {
     /// What a search found, kept for half a minute so a page that is open doesn't search again at every draw.
     pub async fn found(&self) -> Vec<Found> {
         let _one = self.searching.lock().await;
+        let demo = self.learn().await.prefs.demo;
         {
             let f = lock(&self.found);
-            if f.0.is_some_and(|t| t.elapsed() < Duration::from_secs(30)) {
+            if f.0.is_some_and(|(t, with_demo)| with_demo == demo && t.elapsed() < Duration::from_secs(30)) {
                 return f.1.clone();
             }
         }
         let list = self.discover().await;
-        *lock(&self.found) = (Some(Instant::now()), list.clone());
+        *lock(&self.found) = (Some((Instant::now(), demo)), list.clone());
         list
     }
 

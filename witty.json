@@ -55,7 +55,7 @@
       "features": [
         "tv.guide.ingest"
       ],
-      "why": "Hands the guide it reads to WittyTV, which keeps the programmes, and learns which channels it matched."
+      "why": "Hands the guide it reads to WittyTV, which keeps the programs, and learns which channels it matched."
     },
     {
       "capability": "transcode",

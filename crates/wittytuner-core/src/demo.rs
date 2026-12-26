@@ -432,8 +432,8 @@ pub fn patterns() -> Vec<DemoChannel> {
             "life=size=640x360:rate=25:mold=10:ratio=0.1:life_color=#3cb371:death_color=#1e2a3a",
             &["Nature Watch", "Life in Motion", "Cells at Play", "The Long Evolution"],
         ),
-        pattern("4", "Demo Colours", "testsrc=size=640x360:rate=25", &["Colour Theory", "Rainbow Hour", "Spectrum", "Counting Down"]),
-        pattern("9", "Demo Protected", "", &["A Protected Programme"]),
+        pattern("4", "Demo Colors", "testsrc=size=640x360:rate=25", &["Color Theory", "Rainbow Hour", "Spectrum", "Counting Down"]),
+        pattern("9", "Demo Protected", "", &["A Protected Program"]),
     ]
 }
 
@@ -985,7 +985,7 @@ pub fn guide_xml(channels: &[DemoChannel]) -> String {
             }
             let Ok(next) = t.checked_add(jiff::SignedDuration::from_secs(slot)) else { break };
             o += &format!(
-                "<programme start=\"{}\" stop=\"{}\" channel=\"{}\"><title>{}</title><desc>A demo programme on the demo tuner: made on this server, for trying live TV. Nothing here is real TV.</desc><category>{cat}</category></programme>",
+                "<programme start=\"{}\" stop=\"{}\" channel=\"{}\"><title>{}</title><desc>A demo program on the demo tuner: made on this server, for trying live TV. Nothing here is real TV.</desc><category>{cat}</category></programme>",
                 t.strftime("%Y%m%d%H%M%S %z"),
                 next.strftime("%Y%m%d%H%M%S %z"),
                 esc(&id),

@@ -419,7 +419,7 @@ pub async fn guide_job(cx: Cx, _run: JobRun) -> Result<(), Problem> {
 /// The channels-refresh job: reads the channel lists that are stale, then lets the process rest.
 pub async fn refresh_job(cx: Cx, run: JobRun) -> Result<(), Problem> {
     let a = app(Some(&cx))?;
-    let p = a.host.prefs().await;
+    let p = a.learn().await.prefs;
     a.refresh_stale(p.refresh_hours, run.why == JobRunWhy::Hand).await;
     Ok(())
 }
@@ -427,7 +427,7 @@ pub async fn refresh_job(cx: Cx, run: JobRun) -> Result<(), Problem> {
 /// The channels-health job: a light pass over the providers' channels that are due.
 pub async fn health_job(cx: Cx, run: JobRun) -> Result<(), Problem> {
     let a = app(Some(&cx))?;
-    let p = a.host.prefs().await;
+    let p = a.learn().await.prefs;
     a.health_pass(p.health_days, p.dead_passes, run.why == JobRunWhy::Hand).await;
     Ok(())
 }

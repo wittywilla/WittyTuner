@@ -264,6 +264,8 @@ impl Manager {
                     .into_iter()
                     .filter(|d| d.available && !d.planned)
                     .partition(|d| CAPTURE_DRIVERS.contains(&d.id.as_str()));
+                // What most people have comes first: a tuner on the network, then a playlist or a provider.
+                kinds.sort_by_key(|d| ["network", "iptv", "xtream"].iter().position(|id| *id == d.id).unwrap_or(usize::MAX));
                 let mut rows: Vec<Row> = kinds.drain(..).map(|d| driver_row(&d, setup)).collect();
                 if !capture.is_empty() {
                     let mut r = row(
@@ -338,7 +340,7 @@ impl Manager {
                             } else if !g.last_error.is_empty() {
                                 g.last_error.clone()
                             } else {
-                                format!("{} programmes, {}", g.programmes, g.place)
+                                format!("{} programs, {}", g.programmes, g.place)
                             };
                             let mut r = row(&format!("guide-{}", g.id), &g.name, &sub, "guide");
                             if g.tuner_id.is_none() {

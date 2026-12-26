@@ -360,7 +360,8 @@ impl Manager {
                 Some(e) => format!("The stream stopped before anything arrived: {}.", public_text(&e.to_string())),
                 None => format!("The tuner answered, but sent nothing in {} seconds.", FIRST.as_secs()),
             };
-            res.problem = Some(problem("no-signal", msg, "The signal may be too weak. Check the aerial or cable, or try another channel."));
+            res.problem =
+                Some(problem("no-signal", msg, "The signal may be too weak. Check the antenna or cable, or try another channel."));
             res.stages = stages(Some("data"), false);
             return Ok(res);
         }

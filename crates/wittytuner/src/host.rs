@@ -86,8 +86,8 @@ pub trait Host: Send + Sync {
     async fn channels_changed(&self);
     /// The programs.
     async fn tools(&self) -> Tools;
-    /// The owner's settings.
-    async fn prefs(&self) -> Prefs;
+    /// The owner's settings, or `None` when the server didn't answer.
+    async fn prefs(&self) -> Option<Prefs>;
     /// Puts a piece of work on the server's Tasks page. `None` where there is no such page.
     async fn task_start(&self, _title: &str) -> Option<String> {
         None
@@ -151,9 +151,10 @@ impl Host for CxHost {
         }
     }
 
-    async fn prefs(&self) -> Prefs {
+    async fn prefs(&self) -> Option<Prefs> {
         let mut p = Prefs::default();
-        if let Ok(s) = self.0.get_settings().await {
+        let s = self.0.get_settings().await.ok()?;
+        {
             if let Some(n) = s.values.get("streamsAtOnce").and_then(Value::as_i64) {
                 p.streams_at_once = n.clamp(1, 16);
             }
@@ -173,7 +174,7 @@ impl Host for CxHost {
                 p.demo = b;
             }
         }
-        p
+        Some(p)
     }
 }
 
@@ -237,10 +238,7 @@ impl Host for LiveHost {
             h.task_end(task, ok, said).await;
         }
     }
-    async fn prefs(&self) -> Prefs {
-        match self.get() {
-            Some(h) => h.prefs().await,
-            None => Prefs::default(),
-        }
+    async fn prefs(&self) -> Option<Prefs> {
+        self.get()?.prefs().await
     }
 }
